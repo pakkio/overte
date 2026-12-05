@@ -1,0 +1,4 @@
+# Local account database (contains password hashes and tokens)
+*.db
+*.db-journal
+__pycache__/
