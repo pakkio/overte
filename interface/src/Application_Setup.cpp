@@ -96,6 +96,7 @@
 #include <scripting/SelectionScriptingInterface.h>
 #include <scripting/TestScriptingInterface.h>
 #include <scripting/TTSScriptingInterface.h>
+#include "ui/ScriptEditor.h"
 #include <scripting/WindowScriptingInterface.h>
 #include <scripting/OSCScriptingInterface.h>
 #include <ShapeEntityItem.h>
@@ -425,6 +426,7 @@ bool setupEssentials(const QCommandLineParser& parser, bool runningMarkerExisted
     DependencyManager::set<ResourceManager>();
     DependencyManager::set<SelectionScriptingInterface>();
     DependencyManager::set<TTSScriptingInterface>();
+    DependencyManager::set<ScriptEditorBackend>();
 
     DependencyManager::set<ResourceRequestObserver>();
     DependencyManager::set<Keyboard>();

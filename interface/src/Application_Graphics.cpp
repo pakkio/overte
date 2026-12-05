@@ -36,6 +36,7 @@
 #include <scripting/PlatformInfoScriptingInterface.h>
 #include <scripting/RenderScriptingInterface.h>
 #include <scripting/TTSScriptingInterface.h>
+#include "ui/ScriptEditor.h"
 #include <Tooltip.h>
 #include <ui/AddressBarDialog.h>
 #include <ui/Keyboard.h>
@@ -293,6 +294,17 @@ void Application::initializeUi() {
     OffscreenQmlSurface::addAllowlistContextHandler({
         QUrl{ "hifi/tts/TTS.qml" }
     }, ttsCallback);
+
+    // The script editor can read and write local files, so only expose it to the trusted dialogs that need it.
+    QmlContextCallback scriptEditorCallback = [](QQmlContext* context) {
+        context->setContextProperty("ScriptEditor", DependencyManager::get<ScriptEditorBackend>().data());
+    };
+    OffscreenQmlSurface::addAllowlistContextHandler({
+        QUrl{ "hifi/dialogs/ScriptEditor.qml" },
+        QUrl{ "hifi/dialogs/TabletScriptEditor.qml" },
+        QUrl{ "hifi/dialogs/RunningScripts.qml" },
+        QUrl{ "hifi/dialogs/TabletRunningScripts.qml" },
+    }, scriptEditorCallback);
     qmlRegisterType<ResourceImageItem>("Hifi", 1, 0, "ResourceImageItem");
     qmlRegisterType<Preference>("Hifi", 1, 0, "Preference");
     qmlRegisterType<WebBrowserSuggestionsEngine>("HifiWeb", 1, 0, "WebBrowserSuggestionsEngine");
