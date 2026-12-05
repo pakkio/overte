@@ -1,5 +1,7 @@
 #include "CrashHandlerSentry.h"
 
+#if HAS_SENTRY
+
 #include "sentry.h"
 #include <BuildInfo.h>
 #include "../FingerprintUtils.h"
@@ -207,3 +209,5 @@ void CrashHandlerSentry::setGauge(const QString &name, double value, MetricsUnit
     }
     sentry_metrics_gauge(name.toStdString().c_str(), value, toSentryUnit(unit), sentry_value_new_null());
 }
+
+#endif // HAS_SENTRY
