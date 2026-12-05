@@ -123,6 +123,11 @@ Rectangle {
         scripts.loadOneScript(script);
     }
 
+    function editScript(script) {
+        // Opens the script in the Script Editor panel (Edit > Script Editor...).
+        ScriptEditor.show(script);
+    }
+
     function reloadScript(script) {
         scripts.stopScript(script, true);
     }
@@ -245,6 +250,24 @@ Rectangle {
                                 right: parent.right
                                 top: parent.top
                                 topMargin: 3
+                            }
+
+                            HiFiGlyphs {
+                                id: editButton
+                                text: hifi.glyphs.editPencil
+                                color: editButtonArea.pressed ? hifi.colors.white : parent.color
+                                size: 21
+                                anchors {
+                                    top: parent.top
+                                    right: reloadButton.left
+                                    rightMargin: 2
+                                    verticalCenter: parent.verticalCenter
+                                }
+                                MouseArea {
+                                    id: editButtonArea
+                                    anchors { fill: parent; margins: -2 }
+                                    onClicked: editScript(model.url)
+                                }
                             }
 
                             HiFiGlyphs {
