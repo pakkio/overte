@@ -57,6 +57,7 @@
 #include "scripting/HMDScriptingInterface.h"
 #include "ui/DialogsManager.h"
 #include "ui/StandAloneJSConsole.h"
+#include "ui/ScriptEditor.h"
 #include "InterfaceLogging.h"
 #include "LocationBookmarks.h"
 #include "DeferredLightingEffect.h"
@@ -153,6 +154,15 @@ Menu::Menu() {
             static const QUrl tabletUrl("hifi/dialogs/TabletRunningScripts.qml");
             static const QString name("RunningScripts");
             qApp->showDialog(widgetUrl, tabletUrl, name);
+        }
+    });
+
+    // Edit > Script Editor
+    action = addActionToQMenuAndActionHash(editMenu, MenuOption::ScriptEditor,
+                                           static_cast<int>(Qt::CTRL | Qt::SHIFT) | static_cast<int>(Qt::Key_J));
+    connect(action, &QAction::triggered, [] {
+        if (!qApp->getLoginDialogPoppedUp()) {
+            DependencyManager::get<ScriptEditorBackend>()->show();
         }
     });
 
