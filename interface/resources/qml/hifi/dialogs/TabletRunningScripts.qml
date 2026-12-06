@@ -125,7 +125,7 @@ Rectangle {
 
     function editScript(script) {
         // Opens the script in the Script Editor panel (Edit > Script Editor...).
-        ScriptEditor.show(script);
+        ScriptEditorBackend.show(script);
     }
 
     function reloadScript(script) {

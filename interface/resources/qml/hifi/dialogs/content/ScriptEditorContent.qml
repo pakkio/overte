@@ -63,7 +63,7 @@ Rectangle {
 
     function setLanguage(lang) {
         language = lang;
-        ScriptEditor.attachHighlighter(textArea.textDocument, language);
+        ScriptEditorBackend.attachHighlighter(textArea.textDocument, language);
     }
 
     // Runs action now, or asks the user first if there are unsaved changes.
@@ -80,7 +80,7 @@ Rectangle {
         loading = true;
         fileUrl = url;
         writable = isWritable;
-        setLanguage(url === "" ? language : ScriptEditor.languageForUrl(url));
+        setLanguage(url === "" ? language : ScriptEditorBackend.languageForUrl(url));
         textArea.text = contents;
         savedText = contents;
         textArea.cursorPosition = 0;
@@ -107,13 +107,13 @@ Rectangle {
         }
         confirmDiscard("Open " + url, function () {
             setStatus("Loading " + url + " ...");
-            ScriptEditor.load(url);
+            ScriptEditorBackend.load(url);
         });
     }
 
     function openDialog() {
         confirmDiscard("Open another script", function () {
-            ScriptEditor.openFileDialog();
+            ScriptEditorBackend.openFileDialog();
         });
     }
 
@@ -122,11 +122,11 @@ Rectangle {
             saveAs();
             return;
         }
-        ScriptEditor.save(fileUrl, textArea.text);
+        ScriptEditorBackend.save(fileUrl, textArea.text);
     }
 
     function saveAs() {
-        ScriptEditor.saveAsDialog(textArea.text, fileName);
+        ScriptEditorBackend.saveAsDialog(textArea.text, fileName);
     }
 
     // Reset: throw away the edits and go back to the last saved / loaded version.
@@ -136,7 +136,7 @@ Rectangle {
                 setDocument("", "", true);
             } else {
                 // Re-read from disk / network so external changes are picked up too.
-                ScriptEditor.load(fileUrl);
+                ScriptEditorBackend.load(fileUrl);
             }
             setStatus("Reverted");
         });
@@ -150,28 +150,28 @@ Rectangle {
             return;
         }
         if (modified && writable) {
-            if (ScriptEditor.save(fileUrl, textArea.text) !== "") {
+            if (ScriptEditorBackend.save(fileUrl, textArea.text) !== "") {
                 return;
             }
         } else if (modified) {
             setStatus("Remote script is read-only: running the original. Use Save As to edit a local copy.", true);
         }
-        var wasRunning = ScriptEditor.isRunning(fileUrl);
-        ScriptEditor.runScript(fileUrl);
+        var wasRunning = ScriptEditorBackend.isRunning(fileUrl);
+        ScriptEditorBackend.runScript(fileUrl);
         setStatus(wasRunning ? "Restarting " + fileName : "Running " + fileName);
         statusTimer.restart();
     }
 
     function stop() {
         if (fileUrl !== "") {
-            ScriptEditor.stopScript(fileUrl);
+            ScriptEditorBackend.stopScript(fileUrl);
             setStatus("Stopping " + fileName);
             statusTimer.restart();
         }
     }
 
     function checkStatus() {
-        scriptRunning = fileUrl !== "" && ScriptEditor.isRunning(fileUrl);
+        scriptRunning = fileUrl !== "" && ScriptEditorBackend.isRunning(fileUrl);
     }
 
     function find(backwards) {
@@ -216,7 +216,7 @@ Rectangle {
     // --- Backend connections -----------------------------------------------------------------------------------
 
     Connections {
-        target: ScriptEditor
+        target: ScriptEditorBackend
         function onLoaded(url, contents, isWritable, error) {
             if (error !== "") {
                 setStatus(error, true);
@@ -235,12 +235,12 @@ Rectangle {
             savedText = textArea.text;
             modified = false;
             urlField.text = url;
-            setLanguage(ScriptEditor.languageForUrl(url));
+            setLanguage(ScriptEditorBackend.languageForUrl(url));
             setStatus("Saved " + fileName);
             checkStatus();
         }
         function onOpenRequested(url) {
-            var pending = ScriptEditor.takePendingUrl();
+            var pending = ScriptEditorBackend.takePendingUrl();
             if (pending !== "") {
                 openUrl(pending);
             }
@@ -266,9 +266,9 @@ Rectangle {
     }
 
     Component.onCompleted: {
-        ScriptEditor.attachHighlighter(textArea.textDocument, language);
+        ScriptEditorBackend.attachHighlighter(textArea.textDocument, language);
         updateTitle();
-        var pending = ScriptEditor.takePendingUrl();
+        var pending = ScriptEditorBackend.takePendingUrl();
         if (pending !== "") {
             openUrl(pending);
         }

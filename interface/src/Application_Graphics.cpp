@@ -297,7 +297,7 @@ void Application::initializeUi() {
 
     // The script editor can read and write local files, so only expose it to the trusted dialogs that need it.
     QmlContextCallback scriptEditorCallback = [](QQmlContext* context) {
-        context->setContextProperty("ScriptEditor", DependencyManager::get<ScriptEditorBackend>().data());
+        context->setContextProperty("ScriptEditorBackend", DependencyManager::get<ScriptEditorBackend>().data());
     };
     OffscreenQmlSurface::addAllowlistContextHandler({
         QUrl{ "hifi/dialogs/ScriptEditor.qml" },

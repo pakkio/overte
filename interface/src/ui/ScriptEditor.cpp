@@ -413,6 +413,21 @@ QUrl toUrl(const QString& urlOrPath) {
     return url;
 }
 
+// The Running Scripts list reports system scripts as file:///~/..., where "~" stands for the scripts folder.
+// Resolve that to the real local path for file access; the url itself stays unchanged so it keeps matching
+// the running script.
+QString localFilePath(const QUrl& url) {
+#ifndef SCRIPT_EDITOR_STANDALONE_TEST
+    if (url.isLocalFile() && url.path().startsWith("/~/")) {
+        QUrl expanded = expandScriptUrl(url);
+        if (expanded.isLocalFile()) {
+            return expanded.toLocalFile();
+        }
+    }
+#endif
+    return url.toLocalFile();
+}
+
 }  // namespace
 
 ScriptEditorBackend::ScriptEditorBackend(QObject* parent) : QObject(parent) {
@@ -464,7 +479,7 @@ bool ScriptEditorBackend::isWritable(const QString& url) const {
     if (!qurl.isLocalFile()) {
         return false;
     }
-    QFileInfo info(qurl.toLocalFile());
+    QFileInfo info(localFilePath(qurl));
     if (info.exists()) {
         return info.isFile() && info.isWritable();
     }
@@ -477,7 +492,7 @@ void ScriptEditorBackend::load(const QString& urlOrPath) {
     QString urlString = url.toString();
 
     if (url.isLocalFile()) {
-        QFile file(url.toLocalFile());
+        QFile file(localFilePath(url));
         if (!file.open(QIODevice::ReadOnly)) {
             emit loaded(urlString, QString(), false, "Could not open file: " + file.errorString());
             return;
@@ -531,7 +546,7 @@ QString ScriptEditorBackend::save(const QString& urlOrPath, const QString& conte
     if (!url.isLocalFile()) {
         error = "Only local files can be saved. Use \"Save As\" to save a local copy.";
     } else {
-        QSaveFile file(url.toLocalFile());
+        QSaveFile file(localFilePath(url));
         if (!file.open(QIODevice::WriteOnly)) {
             error = "Could not save file: " + file.errorString();
         } else {
@@ -543,7 +558,7 @@ QString ScriptEditorBackend::save(const QString& urlOrPath, const QString& conte
     }
 
     if (error.isEmpty()) {
-        _lastDirectory = QFileInfo(url.toLocalFile()).absolutePath();
+        _lastDirectory = QFileInfo(localFilePath(url)).absolutePath();
 #ifndef SCRIPT_EDITOR_STANDALONE_TEST
         // Make sure the next (re)load of the script doesn't use a stale cached copy.
         DependencyManager::get<ScriptCache>()->deleteScript(url);
