@@ -50,6 +50,8 @@ const std::vector<std::pair<QString, Application::AcceptURLMethod>> Application:
     { SVO_JSON_EXTENSION, &Application::importSVOFromURL },
     { JSON_EXTENSION, &Application::importJSONFromURL },
     { JS_EXTENSION, &Application::askToLoadScript },
+    { ".lua", &Application::askToLoadScript },
+    { ".py", &Application::askToLoadScript },
     { FST_EXTENSION, &Application::askToSetAvatarUrl },
     { JSON_GZ_EXTENSION, &Application::askToReplaceDomainContent },
     { CONTENT_ZIP_EXTENSION, &Application::askToReplaceDomainContent },

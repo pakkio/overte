@@ -57,6 +57,7 @@ static const int DEFAULT_MAX_ENTITY_PPS = 9000;
 static const int DEFAULT_ENTITY_PPS_PER_SCRIPT = 900;
 
 class ScriptEngine;
+class NativeScripting;
 class ScriptEngines;
 class ScriptManager;
 class ScriptManagerScriptingInterface;
@@ -1711,6 +1712,9 @@ protected:
     friend class ScriptManagerScriptingInterface;
 
     std::atomic<bool> _isDeleted {false}; // This is used for debugging use-after-delete. It happens quite often, so I'm keeping it here for now.
+
+    // Last, so that it is destroyed before the script engine.
+    std::unique_ptr<NativeScripting> _nativeScripting;
 };
 
 /**

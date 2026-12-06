@@ -20,6 +20,8 @@
 #include <QtCore/QCoreApplication>
 #include <QtCore/QEventLoop>
 #include <QtCore/QFileInfo>
+#include <QtCore/QJsonArray>
+#include <QtCore/QJsonDocument>
 #include <QtCore/QTimer>
 #include <QtCore/QThread>
 #include <QtCore/QRegularExpression>
@@ -62,6 +64,7 @@
 #include <Profile.h>
 
 #include "MIDIEvent.h"
+#include "native/NativeScripting.h"
 
 #include "SettingHandle.h"
 #include <AddressManager.h>
@@ -586,10 +589,38 @@ QString ScriptManager::getAbsoluteFilename() const {
     return _fileNameString;
 }
 
+// The module in scripts/modules that runs this script, or an empty string for JavaScript.
+static QString foreignLanguageModule(const QString& scriptURL) {
+    const QString path = QUrl(scriptURL).path();
+    if (path.endsWith(".lua", Qt::CaseInsensitive)) {
+        return "lua";
+    }
+    if (path.endsWith(".py", Qt::CaseInsensitive)) {
+        return "python";
+    }
+    return QString();
+}
+
+// Lua and Python scripts run inside JavaScript: this returns the code that hands the source to the module.
+static QString toJavaScript(const QString& scriptURL, const QString& contents, bool isEntityScript) {
+    const QString module = foreignLanguageModule(scriptURL);
+    if (module.isEmpty()) {
+        return contents;
+    }
+    const QJsonArray values { contents, scriptURL };
+    const QString arguments = QString::fromUtf8(QJsonDocument(values).toJson(QJsonDocument::Compact));
+    const QString code = isEntityScript
+        ? "(function () { var a = %2; return Script.require(\"%1\").entitySource(a[0], a[1]); })"
+        : "(function () { var a = %2; Script.require(\"%1\").runSource(a[0], a[1]); }());";
+    // Both values are substituted in one pass, so "%" sequences in the source are left alone.
+    return code.arg(module, arguments);
+}
+
 bool ScriptManager::hasValidScriptSuffix(const QString& scriptFileName) {
     QFileInfo fileInfo(scriptFileName);
     QString scriptSuffixToLower = fileInfo.completeSuffix().toLower();
-    return scriptSuffixToLower.contains(QString("js"), Qt::CaseInsensitive);
+    return scriptSuffixToLower.contains(QString("js"), Qt::CaseInsensitive) ||
+           !foreignLanguageModule(scriptFileName).isEmpty();
 }
 
 void ScriptManager::loadURL(const QUrl& scriptURL, bool reload) {
@@ -623,7 +654,7 @@ void ScriptManager::loadURL(const QUrl& scriptURL, bool reload) {
             return;
         }
 
-        _scriptContents = scriptContents;
+        _scriptContents = toJavaScript(url, scriptContents, false);
 
         emit scriptLoaded(url);
     }, reload, maxRetries);
@@ -833,6 +864,10 @@ void ScriptManager::init() {
     // and are likely to be unusable if we "reset" the ScriptManager by creating a new one (on a whole new thread).
 
     scriptEngine->registerGlobalObject(sgp, "Script", _scriptingInterface.get());
+
+    // Runs .lua and trusted .py scripts natively; see scripts/modules/lua.js and python.js.
+    _nativeScripting = std::make_unique<NativeScripting>(this);
+    scriptEngine->registerGlobalObject(sgp, "NativeScripting", _nativeScripting.get());
 
     {
         // set up Script.require.resolve and Script.require.cache
@@ -2182,9 +2217,11 @@ void ScriptManager::entityScriptContentAvailable(const EntityItemID& entityID, c
         return;
     }
 
+    const QString source = isURL ? toJavaScript(scriptOrURL, contents, true) : contents;
+
     // SYNTAX ERRORS
     //auto syntaxError = _engine->lintScript(contents, fileName);
-    auto program = _engine->newProgram( contents, fileName );
+    auto program = _engine->newProgram( source, fileName );
     auto syntaxCheck = program->checkSyntax();
     if (syntaxCheck->state() != ScriptSyntaxCheckResult::Valid) {
         auto message = syntaxCheck->errorMessage();
@@ -2434,7 +2471,7 @@ void ScriptManager::entityScriptContentAvailable(const EntityItemID& entityID, c
     ScriptValue entityScriptConstructor, entityScriptObject;
     QUrl sandboxURL = currentSandboxURL.isEmpty() ? scriptOrURL : currentSandboxURL;
     auto initialization = [&]{
-        entityScriptConstructor = _engine->evaluate(contents, fileName);
+        entityScriptConstructor = _engine->evaluate(source, fileName);
         //V8TODO: check if entityScriptConstructor is a function or not
         //Throw V8 exception if it's not?
         entityScriptObject = entityScriptConstructor.construct();

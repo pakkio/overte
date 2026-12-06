@@ -83,6 +83,7 @@ class Overte(ConanFile):
         self.requires("vulkan-memory-allocator/3.0.1")
         self.requires("webrtc-audio-processing/2.1@overte/stable")
         self.requires("zlib/1.3.1")
+        self.requires("lua/5.4.6")
         self.requires("glm/0.9.9.5", force=True) # FIXME: update to version 1.0.1
         self.requires("jsoncpp/1.9.6", force=True)
         openssl = "openssl/1.1.1q"

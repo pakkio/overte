@@ -24,6 +24,7 @@
 #include <DependencyManager.h>
 #include <OffscreenUi.h>
 #include <ScriptCache.h>
+#include <native/NativeScripting.h>
 #include <ScriptEngines.h>
 
 #include "Application.h"
@@ -647,6 +648,10 @@ void ScriptEditorBackend::runScript(const QString& urlOrPath) {
     auto scriptEngines = DependencyManager::get<ScriptEngines>();
     // Delete the cached copy so the edited version is what runs.
     DependencyManager::get<ScriptCache>()->deleteScript(url);
+    // The user pressed Run, so a local .py file may use the native Python.
+    if (url.isLocalFile() && url.host().isEmpty()) {
+        NativeScripting::trustLocalScript(url.toLocalFile());
+    }
     if (!scriptEngines->stopScript(url.toString(), true)) {
         scriptEngines->loadScript(url, true, false, false, true);
     }

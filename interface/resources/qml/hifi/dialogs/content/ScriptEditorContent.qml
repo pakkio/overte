@@ -32,6 +32,12 @@ Rectangle {
     property string savedText: ""
     property bool loading: false
 
+    // Word wrap is remembered separately for scripts and for text such as the guide lessons.
+    property bool wrapScripts: false
+    property bool wrapText: true
+    readonly property bool wrapLines: language === "text" ? wrapText : wrapScripts
+    onWrapLinesChanged: flick.contentX = 0
+
     // Status checker.
     property bool scriptRunning: false
     property string statusMessage: "Ready"
@@ -171,43 +177,28 @@ Rectangle {
             return [
                 "-- untitled.lua",
                 "--",
-                "-- Script skeleton: state, helpers, per-frame update and cleanup.",
+                "-- Entity script skeleton. Put this file's URL in an entity's \"script\" property.",
+                "-- Run also starts it as a client script, where only load, update and unload happen.",
                 "",
-                "local DEBUG = true",
-                "local TICK_SECONDS = 1.0",
+                "local overte = require(\"overte\")",
                 "",
-                "local state = {",
-                "    elapsed = 0,",
-                "    ticks = 0,",
-                "}",
+                "local Skeleton = overte.class(overte.Behaviour)",
                 "",
-                "local function log(message)",
-                "    if DEBUG then",
-                "        print(\"[untitled] \" .. tostring(message))",
-                "    end",
+                "function Skeleton:on_load()",
+                "    self.touches = 0",
+                "    print(\"[untitled] loaded\")",
                 "end",
                 "",
-                "local function onTick()",
-                "    state.ticks = state.ticks + 1",
-                "    log(\"tick \" .. state.ticks)",
+                "function Skeleton:on_touch(who)",
+                "    self.touches = self.touches + 1",
+                "    self.entity:say(\"Welcome, \" .. who .. \" (touch \" .. self.touches .. \")\")",
                 "end",
                 "",
-                "local function onUpdate(deltaTime)",
-                "    state.elapsed = state.elapsed + deltaTime",
-                "    if state.elapsed >= TICK_SECONDS then",
-                "        state.elapsed = state.elapsed - TICK_SECONDS",
-                "        onTick()",
-                "    end",
+                "function Skeleton:on_unload()",
+                "    print(\"[untitled] unloaded\")",
                 "end",
                 "",
-                "local function onEnding()",
-                "    Script.update:disconnect(onUpdate)",
-                "    log(\"ending after \" .. state.ticks .. \" ticks\")",
-                "end",
-                "",
-                "Script.update:connect(onUpdate)",
-                "Script.scriptEnding:connect(onEnding)",
-                "log(\"started\")",
+                "overte.run(Skeleton)",
                 ""
             ].join("\n");
         }
@@ -215,8 +206,8 @@ Rectangle {
             return [
                 "# untitled.py",
                 "#",
-                "# Entity script skeleton (Skulpt, a Python 3 subset). Launch it from a JS entity script with:",
-                "#     Script.require(\"../../modules/python.js\").entityUrl(Script.resolvePath(\"untitled.py\"))",
+                "# Entity script skeleton (Skulpt, a Python 3 subset).",
+                "# Put this file's URL in an entity's \"script\" property.",
                 "",
                 "import overte",
                 "",
@@ -498,6 +489,17 @@ Rectangle {
                 enabled: scriptRunning
                 onClicked: stop()
             }
+            HifiControls.Button {
+                text: wrapLines ? "Wrap: On" : "Wrap: Off"; width: 84; height: 28
+                color: hifi.buttons.black; colorScheme: hifi.colorSchemes.dark
+                onClicked: {
+                    if (language === "text") {
+                        wrapText = !wrapText;
+                    } else {
+                        wrapScripts = !wrapScripts;
+                    }
+                }
+            }
         }
 
         // Url / path bar and find bar.
@@ -576,7 +578,7 @@ Rectangle {
                 selectedTextColor: "#FFFFFF"
                 selectByMouse: true
                 persistentSelection: true
-                wrapMode: TextEdit.NoWrap
+                wrapMode: editor.wrapLines ? TextEdit.Wrap : TextEdit.NoWrap
                 textFormat: TextEdit.PlainText
                 readOnly: false
                 tabStopDistance: fontMetrics.averageCharacterWidth * 4
@@ -621,10 +623,22 @@ Rectangle {
                         horizontalAlignment: Text.AlignRight
                         width: implicitWidth
                         text: {
-                            var count = Math.max(1, textArea.lineCount);
+                            // Read these so the numbers are recomputed when the layout changes.
+                            var layout = [textArea.width, textArea.contentHeight, textArea.lineCount];
+                            var lines = textArea.text.split("\n");
                             var numbers = [];
-                            for (var i = 1; i <= count; i++) {
-                                numbers.push(i);
+                            var position = 0;
+                            for (var i = 0; i < lines.length; i++) {
+                                if (editor.wrapLines) {
+                                    // Leave blank rows next to the continuation of a wrapped line.
+                                    var r = textArea.positionToRectangle(position);
+                                    var row = Math.round((r.y - textArea.topPadding) / Math.max(1, r.height));
+                                    while (numbers.length < row) {
+                                        numbers.push("");
+                                    }
+                                    position += lines[i].length + 1;
+                                }
+                                numbers.push(i + 1);
                             }
                             return numbers.join("\n");
                         }
