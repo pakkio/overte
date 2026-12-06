@@ -53,6 +53,29 @@
     var DEFAULT_IMAGE = Script.getExternalPath(Script.ExternalPaths.Assets, "Bazaar/Assets/Textures/Defaults/Interface/default_image.jpg");
     var DEFAULT_PARTICLE = Script.getExternalPath(Script.ExternalPaths.Assets, "Bazaar/Assets/Textures/Defaults/Interface/default_particle.png");
 
+    // Opens a script in the Script Editor. If it is a JS wrapper that loads a .lua file through
+    // Script.resolvePath("x.lua"), the Lua file is opened instead; otherwise the script itself.
+    function openScriptInEditor(url) {
+        if (!/^https?:/i.test(url) || /\.lua(\?|$)/i.test(url)) {
+            Window.openInScriptEditor(url);
+            return;
+        }
+        var request = new XMLHttpRequest();
+        request.onreadystatechange = function () {
+            if (request.readyState !== 4) {
+                return;
+            }
+            var target = url;
+            var match = request.status === 200 && /resolvePath\(\s*["']([^"']+\.lua)["']\s*\)/.exec(request.responseText);
+            if (match) {
+                target = url.replace(/[?#].*$/, "").replace(/[^\/]*$/, "") + match[1];
+            }
+            Window.openInScriptEditor(target);
+        };
+        request.open("GET", url);
+        request.send();
+    }
+
     var createToolsWindow = new CreateWindow(
         Script.resolvePath("qml/EditTools.qml"),
         'Create Tools',
@@ -2855,7 +2878,7 @@
                         selectionManager._update(false, this);
                     }
                 } else if (data.action === "editScript") {
-                    Window.openInScriptEditor(data.url);
+                    openScriptInEditor(data.url);
                 } else if (data.action === "reloadClientScripts") {
                     if (selectionManager.hasSelection()) {
                         var timestamp = Date.now();

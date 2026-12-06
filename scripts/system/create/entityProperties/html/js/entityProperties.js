@@ -2117,7 +2117,7 @@ const GROUPS = [
             {
                 label: "Script",
                 type: "code",
-                buttons: [ { id: "edit", label: "\ue00d", className: "glyph", onClick: editClientScript },
+                buttons: [ { id: "edit", label: "Edit", className: "normal", onClick: editClientScript },
                            { id: "reload", label: "F", className: "glyph", onClick: reloadScripts } ],
                 propertyID: "script",
                 placeholder: "URL",
@@ -2125,7 +2125,7 @@ const GROUPS = [
             {
                 label: "Server Script",
                 type: "code",
-                buttons: [ { id: "edit", label: "\ue00d", className: "glyph", onClick: editServerScript },
+                buttons: [ { id: "edit", label: "Edit", className: "normal", onClick: editServerScript },
                            { id: "reload", label: "F", className: "glyph", onClick: reloadServerScripts } ],
                 propertyID: "serverScripts",
                 placeholder: "URL",
@@ -4532,6 +4532,14 @@ function addButtons(elProperty, propertyID, buttons, newRow) {
         elButton.setAttribute("id", propertyID + "-button-" + button.id);
         elButton.setAttribute("value", button.label);
         elButton.addEventListener("click", button.onClick);
+        if (button.id === "edit" && button.label === "Edit") {
+            // Text button next to a glyph button: give it room so it doesn't overlap its neighbour.
+            elButton.style.minWidth = "56px";
+            elButton.style.width = "56px";
+            elButton.style.position = "relative";
+            elButton.style.display = "inline-block";
+            elButton.style.marginRight = "8px";
+        }
         if (newRow) {
             elDiv.appendChild(elButton);
         } else {

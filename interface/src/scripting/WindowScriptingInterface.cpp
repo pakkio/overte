@@ -147,7 +147,9 @@ void WindowScriptingInterface::disconnectedFromDomain() {
 }
 
 void WindowScriptingInterface::openInScriptEditor(const QString& url) {
-    DependencyManager::get<ScriptEditorBackend>()->show(url);
+    // Called from script threads; the dialog must be created on the main thread.
+    QMetaObject::invokeMethod(DependencyManager::get<ScriptEditorBackend>().data(), "show",
+                              Qt::QueuedConnection, Q_ARG(QString, url));
 }
 
 void WindowScriptingInterface::openUrl(const QUrl& url) {
