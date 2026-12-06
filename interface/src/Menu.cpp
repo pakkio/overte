@@ -913,7 +913,7 @@ Menu::Menu() {
     // Help > Guide > <guide> > <lesson>: one entry per lesson file in scripts/tutorials/guides/<guide>/,
     // opened in the Script Editor. The label is the first line of the lesson file, the guide title is guide.txt.
     MenuWrapper* guidesMenu = helpMenu->addMenu("Guide");
-    const QDir guidesDir(PathUtils::defaultScriptsLocation().toLocalFile() + "tutorials/guides");
+    const QDir guidesDir(PathUtils::defaultScriptsLocation().toLocalFile() + "/tutorials/guides");
     for (const QString& guideName : guidesDir.entryList(QDir::Dirs | QDir::NoDotAndDotDot, QDir::Name)) {
         const QDir guideDir(guidesDir.filePath(guideName));
         QFile titleFile(guideDir.filePath("guide.txt"));
