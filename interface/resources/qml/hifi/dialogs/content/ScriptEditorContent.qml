@@ -93,10 +93,165 @@ Rectangle {
 
     // --- Actions -------------------------------------------------------------------------------------------------
 
+    // Starter contents for a new script, per language: a working skeleton with the usual lifecycle and event hooks.
+    function skeletonFor(lang) {
+        if (lang === "javascript") {
+            return [
+                "//",
+                "//  untitled.js",
+                "//",
+                "//  Entity script skeleton: lifecycle, interaction events and cleanup.",
+                "//  Put this file's URL in an entity's \"script\" property.",
+                "//",
+                "//  Distributed under the Apache License, Version 2.0.",
+                "//  See the accompanying file LICENSE or http://www.apache.org/licenses/LICENSE-2.0.html",
+                "//",
+                "",
+                "(function () {",
+                "    \"use strict\";",
+                "",
+                "    var DEBUG = true;",
+                "    var TICK_MS = 1000;",
+                "",
+                "    var entityID = null;",
+                "    var tickTimer = null;",
+                "    var touchCount = 0;",
+                "",
+                "    function log(message) {",
+                "        if (DEBUG) {",
+                "            print(\"[untitled] \" + message);",
+                "        }",
+                "    }",
+                "",
+                "    function onTick() {",
+                "        var props = Entities.getEntityProperties(entityID, [\"position\", \"name\"]);",
+                "        log(props.name + \" at \" + JSON.stringify(props.position));",
+                "    }",
+                "",
+                "    function Skeleton() {}",
+                "",
+                "    Skeleton.prototype = {",
+                "        // Called once when the entity script is loaded.",
+                "        preload: function (id) {",
+                "            entityID = id;",
+                "            tickTimer = Script.setInterval(onTick, TICK_MS);",
+                "            log(\"preload \" + id);",
+                "        },",
+                "",
+                "        // Mouse / laser click on the entity.",
+                "        clickDownOnEntity: function (id, event) {",
+                "            touchCount++;",
+                "            log(\"clicked \" + touchCount + \" time(s), button \" + event.button);",
+                "        },",
+                "",
+                "        // Avatar enters / leaves the entity's bounds (needs the entity to be a trigger).",
+                "        enterEntity: function (id) {",
+                "            log(\"avatar entered\");",
+                "        },",
+                "        leaveEntity: function (id) {",
+                "            log(\"avatar left\");",
+                "        },",
+                "",
+                "        // Called when the entity is deleted or the script is stopped.",
+                "        unload: function () {",
+                "            if (tickTimer !== null) {",
+                "                Script.clearInterval(tickTimer);",
+                "                tickTimer = null;",
+                "            }",
+                "            log(\"unload\");",
+                "        }",
+                "    };",
+                "",
+                "    return new Skeleton();",
+                "});",
+                ""
+            ].join("\n");
+        }
+        if (lang === "lua") {
+            return [
+                "-- untitled.lua",
+                "--",
+                "-- Script skeleton: state, helpers, per-frame update and cleanup.",
+                "",
+                "local DEBUG = true",
+                "local TICK_SECONDS = 1.0",
+                "",
+                "local state = {",
+                "    elapsed = 0,",
+                "    ticks = 0,",
+                "}",
+                "",
+                "local function log(message)",
+                "    if DEBUG then",
+                "        print(\"[untitled] \" .. tostring(message))",
+                "    end",
+                "end",
+                "",
+                "local function onTick()",
+                "    state.ticks = state.ticks + 1",
+                "    log(\"tick \" .. state.ticks)",
+                "end",
+                "",
+                "local function onUpdate(deltaTime)",
+                "    state.elapsed = state.elapsed + deltaTime",
+                "    if state.elapsed >= TICK_SECONDS then",
+                "        state.elapsed = state.elapsed - TICK_SECONDS",
+                "        onTick()",
+                "    end",
+                "end",
+                "",
+                "local function onEnding()",
+                "    Script.update:disconnect(onUpdate)",
+                "    log(\"ending after \" .. state.ticks .. \" ticks\")",
+                "end",
+                "",
+                "Script.update:connect(onUpdate)",
+                "Script.scriptEnding:connect(onEnding)",
+                "log(\"started\")",
+                ""
+            ].join("\n");
+        }
+        if (lang === "python") {
+            return [
+                "# untitled.py",
+                "#",
+                "# Entity script skeleton (Skulpt, a Python 3 subset). Launch it from a JS entity script with:",
+                "#     Script.require(\"../../modules/python.js\").entityUrl(Script.resolvePath(\"untitled.py\"))",
+                "",
+                "import overte",
+                "",
+                "DEBUG = True",
+                "visitors = {}",
+                "",
+                "",
+                "def log(message):",
+                "    if DEBUG:",
+                "        print(\"[untitled] \" + message)",
+                "",
+                "",
+                "def greeting(who, times):",
+                "    if times == 1:",
+                "        return \"Welcome, \" + who + \"!\"",
+                "    return \"Welcome back, \" + who + \" (visit \" + str(times) + \")\"",
+                "",
+                "",
+                "@overte.on_touch",
+                "def touched(entity, who):",
+                "    visitors[who] = visitors.get(who, 0) + 1",
+                "    log(who + \" touched, total touches: \" + str(overte.count()))",
+                "    entity.say(greeting(who, visitors[who]))",
+                ""
+            ].join("\n");
+        }
+        return "";
+    }
+
     function newScript(lang) {
         confirmDiscard("Create a new script", function () {
             language = lang || language;
-            setDocument("", "", true);
+            setDocument("", skeletonFor(language), true);
+            // A skeleton is not user work: a fresh script should not prompt to discard it.
+            modified = false;
             setStatus("New " + languageLabel + " script");
         });
     }

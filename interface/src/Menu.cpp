@@ -20,6 +20,8 @@
 
 #include "Menu.h"
 #include <QDesktopServices>
+#include <QDir>
+#include <QFile>
 #include <QFileDialog>
 #include <QMenuBar>
 #include <QShortcut>
@@ -907,6 +909,32 @@ Menu::Menu() {
     addActionToQMenuAndActionHash(helpMenu, "Controls Reference", 0, qApp, SLOT(showHelp()));
 
     addActionToQMenuAndActionHash(helpMenu, "Tutorial", 0, qApp, SLOT(gotoTutorial()));
+
+    // Help > Guide > <guide> > <lesson>: one entry per lesson file in scripts/tutorials/guides/<guide>/,
+    // opened in the Script Editor. The label is the first line of the lesson file, the guide title is guide.txt.
+    MenuWrapper* guidesMenu = helpMenu->addMenu("Guide");
+    const QDir guidesDir(PathUtils::defaultScriptsLocation().toLocalFile() + "tutorials/guides");
+    for (const QString& guideName : guidesDir.entryList(QDir::Dirs | QDir::NoDotAndDotDot, QDir::Name)) {
+        const QDir guideDir(guidesDir.filePath(guideName));
+        QFile titleFile(guideDir.filePath("guide.txt"));
+        QString guideTitle = guideName;
+        if (titleFile.open(QIODevice::ReadOnly)) {
+            guideTitle = QString::fromUtf8(titleFile.readLine()).trimmed();
+        }
+        MenuWrapper* guideMenu = guidesMenu->addMenu(guideTitle);
+        for (const QString& lessonName : guideDir.entryList(QStringList("*.md"), QDir::Files, QDir::Name)) {
+            const QString lessonPath = guideDir.filePath(lessonName);
+            QFile lessonFile(lessonPath);
+            if (!lessonFile.open(QIODevice::ReadOnly)) {
+                continue;
+            }
+            const QString label = QString::fromUtf8(lessonFile.readLine()).remove('#').trimmed();
+            action = guideMenu->addAction(label);
+            connect(action, &QAction::triggered, [lessonPath] {
+                DependencyManager::get<ScriptEditorBackend>()->show(QUrl::fromLocalFile(lessonPath).toString());
+            });
+        }
+    }
 
     helpMenu->addSeparator();
 
