@@ -59,7 +59,7 @@ Rectangle {
         titleRequested("Script Editor - " + fileName + (modified ? " *" : ""));
     }
     onModifiedChanged: updateTitle()
-    onFileUrlChanged: updateTitle()
+    onFileNameChanged: updateTitle()  // not onFileUrlChanged: fileName may not have been re-evaluated yet there
 
     function setLanguage(lang) {
         language = lang;
