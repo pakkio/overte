@@ -26,7 +26,7 @@ Rectangle {
 
     // Current document.
     property string fileUrl: ""            // empty: new, unsaved script
-    property string language: "javascript" // "javascript", "lua" or "text"
+    property string language: "javascript" // "javascript", "lua", "python" or "text"
     property bool writable: true
     property bool modified: false
     property string savedText: ""
@@ -41,9 +41,9 @@ Rectangle {
     property var pendingAction: null
     property string pendingActionLabel: ""
 
-    readonly property string fileName: fileUrl === "" ? "untitled." + (language === "lua" ? "lua" : "js")
+    readonly property string fileName: fileUrl === "" ? "untitled." + (language === "lua" ? "lua" : (language === "python" ? "py" : "js"))
                                                       : decodeURIComponent(fileUrl.replace(/[#?].*$/, "").split("/").pop())
-    readonly property string languageLabel: language === "lua" ? "Lua" : (language === "javascript" ? "JavaScript" : "Plain text")
+    readonly property string languageLabel: language === "lua" ? "Lua" : (language === "python" ? "Python" : (language === "javascript" ? "JavaScript" : "Plain text"))
     readonly property string monoFamily: Qt.platform.os === "windows" ? "Consolas"
                                                                      : (Qt.platform.os === "osx" ? "Menlo" : "DejaVu Sans Mono")
 
@@ -296,6 +296,10 @@ Rectangle {
                 onClicked: newScript("lua")
             }
             HifiControls.Button {
+                text: "New Py"; width: 84; height: 28; color: hifi.buttons.black; colorScheme: hifi.colorSchemes.dark
+                onClicked: newScript("python")
+            }
+            HifiControls.Button {
                 text: "Open"; width: 84; height: 28; color: hifi.buttons.black; colorScheme: hifi.colorSchemes.dark
                 onClicked: openDialog()
             }
@@ -479,6 +483,9 @@ Rectangle {
                         if (editor.language === "lua") {
                             opens = opens || /\b(then|do|else|repeat)$/.test(trimmed) ||
                                     /\bfunction\b[^)]*\)$/.test(trimmed);
+                        }
+                        if (editor.language === "python") {
+                            opens = /:$/.test(trimmed);
                         }
                         textArea.insert(pos, "\n" + indent + (opens ? "    " : ""));
                         event.accepted = true;

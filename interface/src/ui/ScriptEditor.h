@@ -30,7 +30,7 @@ class QQuickTextDocument;
 class ScriptSyntaxHighlighter : public QSyntaxHighlighter {
     Q_OBJECT
 public:
-    enum class Language { JavaScript, Lua, PlainText };
+    enum class Language { JavaScript, Lua, Python, PlainText };
 
     ScriptSyntaxHighlighter(QTextDocument* document, Language language);
 
@@ -49,7 +49,7 @@ private:
         Normal = 0,
         BlockComment = 1,   // JS /* ... */ or Lua --[==[ ... ]==]
         TemplateString = 2, // JS `...`
-        LongString = 3,     // Lua [==[ ... ]==]
+        LongString = 3,     // Lua [==[ ... ]==] or Python triple quotes (level 1 = single, 2 = double)
     };
 
     int scanString(const QString& text, int start, QChar quote) const;

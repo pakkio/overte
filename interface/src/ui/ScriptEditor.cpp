@@ -71,7 +71,22 @@ const QSet<QString> LUA_BUILTINS {
     "tonumber", "tostring", "type", "unpack", "utf8", "xpcall"
 };
 
-// Overte scripting API namespaces, shared by both languages.
+const QSet<QString> PY_KEYWORDS {
+    "True", "False", "None", "and", "or", "not", "in", "is", "lambda", "def", "class", "global", "nonlocal", "self", "cls"
+};
+
+const QSet<QString> PY_CONTROL_KEYWORDS {
+    "as", "assert", "async", "await", "break", "continue", "del", "elif", "else", "except", "finally", "for", "from",
+    "if", "import", "pass", "raise", "return", "try", "while", "with", "yield"
+};
+
+const QSet<QString> PY_BUILTINS {
+    "abs", "all", "any", "bool", "dict", "dir", "enumerate", "filter", "float", "format", "getattr", "hasattr", "int",
+    "isinstance", "len", "list", "map", "max", "min", "next", "object", "open", "print", "range", "repr", "reversed",
+    "round", "set", "setattr", "sorted", "str", "sum", "super", "tuple", "type", "zip", "overte"
+};
+
+// Overte scripting API namespaces, shared by all languages.
 const QSet<QString> OVERTE_API {
     "Account", "AccountServices", "AddressManager", "AnimationCache", "Assets", "Audio", "AudioStats",
     "AvatarBookmarks", "AvatarList", "AvatarManager", "Camera", "Clipboard", "ContextOverlay", "Controller",
@@ -130,6 +145,11 @@ void ScriptSyntaxHighlighter::setLanguage(Language language) {
             _controlKeywords = &LUA_CONTROL_KEYWORDS;
             _builtins = &LUA_BUILTINS;
             break;
+        case Language::Python:
+            _keywords = &PY_KEYWORDS;
+            _controlKeywords = &PY_CONTROL_KEYWORDS;
+            _builtins = &PY_BUILTINS;
+            break;
         default:
             _keywords = nullptr;
             _controlKeywords = nullptr;
@@ -144,6 +164,9 @@ ScriptSyntaxHighlighter::Language ScriptSyntaxHighlighter::languageFromName(cons
     if (lower == "lua") {
         return Language::Lua;
     }
+    if (lower == "python" || lower == "py") {
+        return Language::Python;
+    }
     if (lower == "javascript" || lower == "js") {
         return Language::JavaScript;
     }
@@ -156,6 +179,8 @@ QString ScriptSyntaxHighlighter::languageName(Language language) {
             return "javascript";
         case Language::Lua:
             return "lua";
+        case Language::Python:
+            return "python";
         default:
             return "text";
     }
@@ -209,6 +234,7 @@ void ScriptSyntaxHighlighter::highlightBlock(const QString& text) {
     }
 
     const bool isLua = _language == Language::Lua;
+    const bool isPy = _language == Language::Python;
     const int length = text.length();
     int i = 0;
 
@@ -229,6 +255,9 @@ void ScriptSyntaxHighlighter::highlightBlock(const QString& text) {
         } else if (kind == TemplateString || kind == LongString) {
             if (isLua) {
                 end = findLuaLongClose(text, 0, level);
+            } else if (isPy) {
+                int index = text.indexOf(QString(3, level == 1 ? QChar('\'') : QChar('"')));
+                end = index < 0 ? -1 : index + 3;
             } else {
                 // Find an unescaped backtick.
                 for (int j = 0; j < length; j++) {
@@ -259,11 +288,15 @@ void ScriptSyntaxHighlighter::highlightBlock(const QString& text) {
         }
 
         // Comments.
-        if (!isLua && c == '/' && next == '/') {
+        if (isPy && c == '#') {
             setFormat(i, length - i, _commentFormat);
             return;
         }
-        if (!isLua && c == '/' && next == '*') {
+        if (!isLua && !isPy && c == '/' && next == '/') {
+            setFormat(i, length - i, _commentFormat);
+            return;
+        }
+        if (!isLua && !isPy && c == '/' && next == '*') {
             int index = text.indexOf("*/", i + 2);
             if (index < 0) {
                 setFormat(i, length - i, _commentFormat);
@@ -292,13 +325,26 @@ void ScriptSyntaxHighlighter::highlightBlock(const QString& text) {
         }
 
         // Strings.
+        if (isPy && (c == '"' || c == '\'') && next == c && i + 2 < length && text.at(i + 2) == c) {
+            // Triple-quoted string; may continue on following lines.
+            const int quoteLevel = c == '\'' ? 1 : 2;
+            int end = text.indexOf(QString(3, c), i + 3);
+            if (end < 0) {
+                setFormat(i, length - i, _stringFormat);
+                setCurrentBlockState(LongString | (quoteLevel << 8));
+                return;
+            }
+            setFormat(i, end + 3 - i, _stringFormat);
+            i = end + 3;
+            continue;
+        }
         if (c == '"' || c == '\'') {
             int end = scanString(text, i, c);
             setFormat(i, end - i, _stringFormat);
             i = end;
             continue;
         }
-        if (!isLua && c == '`') {
+        if (!isLua && !isPy && c == '`') {
             int end = -1;
             for (int j = i + 1; j < length; j++) {
                 if (text.at(j) == '\\') {
@@ -354,7 +400,7 @@ void ScriptSyntaxHighlighter::highlightBlock(const QString& text) {
                         break;
                     }
                 }
-                if (i < length && text.at(i) == 'n' && !isLua) {
+                if (i < length && text.at(i) == 'n' && !isLua && !isPy) {
                     i++;  // BigInt suffix
                 }
             }
@@ -468,6 +514,9 @@ QString ScriptEditorBackend::languageForUrl(const QString& url) const {
     if (path.endsWith(".lua")) {
         return "lua";
     }
+    if (path.endsWith(".py")) {
+        return "python";
+    }
     if (path.endsWith(".js") || path.endsWith(".mjs") || path.endsWith(".cjs") || path.endsWith(".json")) {
         return "javascript";
     }
@@ -527,7 +576,7 @@ void ScriptEditorBackend::openFileDialog() {
 #ifndef SCRIPT_EDITOR_STANDALONE_TEST
     QString directory = _lastDirectory.isEmpty() ? qApp->getPreviousScriptLocation() : _lastDirectory;
     ModalDialogListener* dialog = OffscreenUi::getOpenFileNameAsync(nullptr, tr("Open Script"), directory,
-        tr("Scripts (*.js *.lua);;JavaScript (*.js);;Lua (*.lua);;All Files (*)"));
+        tr("Scripts (*.js *.lua *.py);;JavaScript (*.js);;Lua (*.lua);;Python (*.py);;All Files (*)"));
     connect(dialog, &ModalDialogListener::response, this, [this, dialog](QVariant answer) {
         disconnect(dialog, &ModalDialogListener::response, this, nullptr);
         const QString path = answer.toString();
@@ -575,7 +624,7 @@ void ScriptEditorBackend::saveAsDialog(const QString& contents, const QString& s
         directory = QDir(directory).filePath(suggestedName);
     }
     ModalDialogListener* dialog = OffscreenUi::getSaveFileNameAsync(nullptr, tr("Save Script As"), directory,
-        tr("Scripts (*.js *.lua);;JavaScript (*.js);;Lua (*.lua);;All Files (*)"));
+        tr("Scripts (*.js *.lua *.py);;JavaScript (*.js);;Lua (*.lua);;Python (*.py);;All Files (*)"));
     connect(dialog, &ModalDialogListener::response, this, [this, dialog, contents](QVariant answer) {
         disconnect(dialog, &ModalDialogListener::response, this, nullptr);
         QString path = answer.toString();
