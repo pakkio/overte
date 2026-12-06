@@ -266,6 +266,22 @@ Rectangle {
         });
     }
 
+    // Guide lessons live in .../guides/<guide>/NN.md (00-introduzione.md is the intro).
+    function lessonUrl(delta) {
+        var m = /^(.*\/)(\d\d)(-[^\/]*)?\.md$/.exec(fileUrl);
+        if (!m) {
+            return "";
+        }
+        var n = (m[3] ? 0 : parseInt(m[2], 10)) + delta;
+        if (n < 0) {
+            return "";
+        }
+        if (n === 0) {
+            return m[1] + "00-introduzione.md";
+        }
+        return m[1] + (n < 10 ? "0" : "") + n + ".md";
+    }
+
     function openDialog() {
         confirmDiscard("Open another script", function () {
             ScriptEditorBackend.openFileDialog();
@@ -491,11 +507,26 @@ Rectangle {
 
             HifiControls.TextField {
                 id: urlField
-                width: parent.width - loadButton.width - findField.width - findNextButton.width - 3 * parent.spacing
+                width: parent.width - prevLessonButton.width - nextLessonButton.width - loadButton.width - findField.width - findNextButton.width - 5 * parent.spacing
                 height: 28
                 colorScheme: hifi.colorSchemes.dark
                 placeholderText: "Script path or URL (file:///, http://, atp:/)"
                 onAccepted: openUrl(text)
+            }
+            HifiControls.Button {
+                id: prevLessonButton
+                text: "< Lesson"; height: 28; color: hifi.buttons.black; colorScheme: hifi.colorSchemes.dark
+                visible: lessonUrl(0) !== ""
+                width: visible ? 80 : 0
+                enabled: lessonUrl(-1) !== ""
+                onClicked: openUrl(lessonUrl(-1))
+            }
+            HifiControls.Button {
+                id: nextLessonButton
+                text: "Lesson >"; height: 28; color: hifi.buttons.black; colorScheme: hifi.colorSchemes.dark
+                visible: lessonUrl(0) !== ""
+                width: visible ? 80 : 0
+                onClicked: openUrl(lessonUrl(1))
             }
             HifiControls.Button {
                 id: loadButton
