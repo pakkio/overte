@@ -2854,6 +2854,8 @@
                         createApp.pushCommandForSelections();
                         selectionManager._update(false, this);
                     }
+                } else if (data.action === "editScript") {
+                    Window.openInScriptEditor(data.url);
                 } else if (data.action === "reloadClientScripts") {
                     if (selectionManager.hasSelection()) {
                         var timestamp = Date.now();

@@ -2117,14 +2117,16 @@ const GROUPS = [
             {
                 label: "Script",
                 type: "code",
-                buttons: [ { id: "reload", label: "F", className: "glyph", onClick: reloadScripts } ],
+                buttons: [ { id: "edit", label: "\ue00d", className: "glyph", onClick: editClientScript },
+                           { id: "reload", label: "F", className: "glyph", onClick: reloadScripts } ],
                 propertyID: "script",
                 placeholder: "URL",
             },
             {
                 label: "Server Script",
                 type: "code",
-                buttons: [ { id: "reload", label: "F", className: "glyph", onClick: reloadServerScripts } ],
+                buttons: [ { id: "edit", label: "\ue00d", className: "glyph", onClick: editServerScript },
+                           { id: "reload", label: "F", className: "glyph", onClick: reloadServerScripts } ],
                 propertyID: "serverScripts",
                 placeholder: "URL",
             },
@@ -4757,6 +4759,21 @@ function resetToNaturalDimensions() {
         type: "action",
         action: "resetToNaturalDimensions"
     }));
+}
+
+function editScriptProperty(propertyID) {
+    let url = getPropertyInputElement(propertyID).value;
+    if (url) {
+        EventBridge.emitWebEvent(JSON.stringify({ type: "action", action: "editScript", url: url }));
+    }
+}
+
+function editClientScript() {
+    editScriptProperty("script");
+}
+
+function editServerScript() {
+    editScriptProperty("serverScripts");
 }
 
 function reloadScripts() {

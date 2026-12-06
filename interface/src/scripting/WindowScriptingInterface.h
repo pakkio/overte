@@ -539,6 +539,13 @@ public slots:
     void openUrl(const QUrl& url);
 
     /*@jsdoc
+     * Opens a script in the Script Editor panel (Edit &gt; Script Editor...).
+     * @function Window.openInScriptEditor
+     * @param {string} url - The URL or local path of the script to open.
+     */
+    void openInScriptEditor(const QString& url);
+
+    /*@jsdoc
      * Opens an Android activity and optionally return back to the scene when the activity is completed. <em>Android only.</em>
      * @function Window.openAndroidActivity
      * @param {string} activityName - The name of the activity to open: one of <code>"Home"</code>, <code>"Login"</code>, or 

@@ -31,6 +31,7 @@
 #include "Menu.h"
 #include "OffscreenUi.h"
 #include "NetworkingConstants.h"
+#include "ui/ScriptEditor.h"
 
 static const QString DESKTOP_LOCATION = QStandardPaths::writableLocation(QStandardPaths::DesktopLocation);
 static const QString LAST_BROWSE_LOCATION_SETTING = "LastBrowseLocation";
@@ -143,6 +144,10 @@ void WindowScriptingInterface::promptAsync(const QString& message, const QString
 
 void WindowScriptingInterface::disconnectedFromDomain() {
     emit domainChanged(QUrl());
+}
+
+void WindowScriptingInterface::openInScriptEditor(const QString& url) {
+    DependencyManager::get<ScriptEditorBackend>()->show(url);
 }
 
 void WindowScriptingInterface::openUrl(const QUrl& url) {
