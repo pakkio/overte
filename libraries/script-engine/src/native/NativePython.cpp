@@ -54,6 +54,20 @@ struct Lock {
     ~Lock() { PyGILState_Release(state); }
 };
 
+// Data symbols such as Py_None and PyExc_* cannot be delay-loaded on Windows (LNK1194),
+// so look them up through functions instead. All callers hold the GIL.
+PyObject* pyNone() {
+    static PyObject* none = nullptr;
+    if (!none) {
+        none = Py_BuildValue("");
+    }
+    return none;
+}
+
+PyObject* pyBuiltin(const char* name) {
+    return PyDict_GetItemString(PyEval_GetBuiltins(), name);
+}
+
 // Describes and clears the pending Python exception.
 std::string takeError() {
     PyObject* type = nullptr;
@@ -65,7 +79,7 @@ std::string takeError() {
     PyObject* module = PyImport_ImportModule("traceback");
     if (module && type) {
         PyObject* lines = PyObject_CallMethod(module, "format_exception", "OOO", type,
-                                              value ? value : Py_None, traceback ? traceback : Py_None);
+                                              value ? value : pyNone(), traceback ? traceback : pyNone());
         PyObject* empty = PyUnicode_FromString("");
         PyObject* text = lines && empty ? PyUnicode_Join(empty, lines) : nullptr;
         const char* utf8 = text ? PyUnicode_AsUTF8(text) : nullptr;
@@ -185,7 +199,7 @@ private:
         const Py_ssize_t size = PyTuple_Size(args);
         const char* name = size >= 2 ? PyUnicode_AsUTF8(PyTuple_GetItem(args, 1)) : nullptr;
         if (!self || !name) {
-            PyErr_SetString(PyExc_TypeError, "_overte_call(instance, name, ...)");
+            PyErr_SetString(pyBuiltin("TypeError"), "_overte_call(instance, name, ...)");
             return nullptr;
         }
         const std::string function = name;
@@ -193,7 +207,9 @@ private:
             PyObject* handler = PyTuple_GetItem(args, 2);
             Py_INCREF(handler);
             Py_XSETREF(self->_handler, handler);
-            Py_RETURN_NONE;
+            PyObject* none = pyNone();
+            Py_INCREF(none);
+            return none;
         }
 
         PyObject* rest = PyTuple_GetSlice(args, 2, size);
@@ -221,13 +237,13 @@ private:
         }
         PyObject* failure = PyDict_GetItemString(decoded, "e");
         if (failure) {
-            PyErr_SetObject(PyExc_RuntimeError, failure);
+            PyErr_SetObject(pyBuiltin("RuntimeError"), failure);
             Py_DECREF(decoded);
             return nullptr;
         }
         PyObject* result = PyDict_GetItemString(decoded, "r");
         if (!result) {
-            result = Py_None;
+            result = pyNone();
         }
         Py_INCREF(result);
         Py_DECREF(decoded);
