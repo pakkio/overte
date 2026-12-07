@@ -1,0 +1,294 @@
+diff --git a/conanfile.py b/conanfile.py
+index c8da0ab67a..462015f79d 100644
+--- a/conanfile.py
++++ b/conanfile.py
+@@ -22,6 +22,8 @@ class Overte(ConanFile):
+         "sdl*:xshape": "False",
+         "sdl*:xvm": "False",
+         "openssl*:shared": "True",
++        # Lua errors must unwind C++ frames (ScriptEngineLua calls Qt/C++ code from Lua).
++        "lua*:compile_as_cpp": "True",
+         "qt*:shared": "True",
+         "qt*:gui": "True",
+         "qt*:qtdeclarative": "True",
+@@ -65,6 +67,7 @@ class Overte(ConanFile):
+         self.requires("glslang/1.4.350.0")
+         self.requires("liblo/0.35@overte/stable") # For hifiOSC
+         self.requires("libnode/22.23.4@overte/stable#6fdee993c4cc92f27c9637fc1a4ac30f")
++        self.requires("lua/5.4.7") # Lua scripting engine (ScriptEngineLua)
+         self.requires("nlohmann_json/3.11.2")
+         self.requires("nvidia-texture-tools/2023.01@overte/stable#bb4a28e5438f69332299cc23b770fc07")
+         self.requires("onetbb/2021.10.0")
+diff --git a/libraries/script-engine/CMakeLists.txt b/libraries/script-engine/CMakeLists.txt
+index 277dc89d57..92d6787d43 100644
+--- a/libraries/script-engine/CMakeLists.txt
++++ b/libraries/script-engine/CMakeLists.txt
+@@ -8,6 +8,7 @@ setup_hifi_library(Network WebSockets)
+ 
+ target_zlib()
+ target_v8()
++target_lua()
+ if (NOT ANDROID)
+   target_quazip()
+ endif ()
+diff --git a/libraries/script-engine/src/ScriptEngine.cpp b/libraries/script-engine/src/ScriptEngine.cpp
+index dc3ee905c6..50c9a3893e 100644
+--- a/libraries/script-engine/src/ScriptEngine.cpp
++++ b/libraries/script-engine/src/ScriptEngine.cpp
+@@ -17,11 +17,19 @@
+ #include "ScriptEngineLogging.h"
+ #include "ScriptValue.h"
+ #include "v8/ScriptEngineV8.h"
++#include "lua/ScriptEngineLua.h"
+ 
+ ScriptEnginePointer newScriptEngine(ScriptManager* manager) {
+     return std::make_shared<ScriptEngineV8>(manager);
+ }
+ 
++ScriptEnginePointer newScriptEngineForFile(ScriptManager* manager, const QString& fileNameOrUrl) {
++    if (ScriptEngineLua::isLuaScriptName(fileNameOrUrl)) {
++        return std::make_shared<ScriptEngineLua>(manager);
++    }
++    return newScriptEngine(manager);
++}
++
+ ScriptValue makeScopedHandlerObject(const ScriptValue& scopeOrCallback, const ScriptValue& methodOrName) {
+     auto engine = scopeOrCallback.engine();
+     if (!engine) {
+diff --git a/libraries/script-engine/src/ScriptEngine.h b/libraries/script-engine/src/ScriptEngine.h
+index 23b86f258c..9b0e7952cb 100644
+--- a/libraries/script-engine/src/ScriptEngine.h
++++ b/libraries/script-engine/src/ScriptEngine.h
+@@ -326,6 +326,13 @@ public:
+      */
+     ScriptManager* manager() const { return _manager; }
+ 
++    /**
++     * @brief The language this engine runs: "javascript" (V8) or "lua".
++     *
++     * Code that builds values by evaluating JavaScript source must check this first.
++     */
++    virtual QString language() const { return "javascript"; }
++
+     virtual ScriptValue newArray(uint length = 0) = 0;
+     virtual ScriptValue newArrayBuffer(const QByteArray& message) = 0;
+     virtual ScriptValue newFunction(FunctionSignature fun, int length = 0) {
+@@ -506,6 +513,9 @@ Q_DECLARE_OPERATORS_FOR_FLAGS(ScriptEngine::QObjectWrapOptions);
+ 
+ ScriptEnginePointer newScriptEngine(ScriptManager* manager = nullptr);
+ 
++/// Creates the engine for a script: Lua for file names / URLs ending in ".lua", otherwise V8.
++ScriptEnginePointer newScriptEngineForFile(ScriptManager* manager, const QString& fileNameOrUrl);
++
+ // Standardized CPS callback helpers (see: http://fredkschott.com/post/2014/03/understanding-error-first-callbacks-in-node-js/)
+ // These two helpers allow async JS APIs that use a callback parameter to be more friendly to scripters by accepting thisObject
+ // context and adopting a consistent and intuitable callback signature:
+diff --git a/libraries/script-engine/src/ScriptManager.cpp b/libraries/script-engine/src/ScriptManager.cpp
+index 012fb854b6..502cca992f 100644
+--- a/libraries/script-engine/src/ScriptManager.cpp
++++ b/libraries/script-engine/src/ScriptManager.cpp
+@@ -49,6 +49,7 @@
+ #include "XMLHttpRequestClass.h"
+ #include "WebSocketClass.h"
+ #include "ScriptEngine.h"
++#include "lua/ScriptEngineLua.h"
+ #include "ScriptEngineCast.h"
+ #include "ScriptEngineLogging.h"
+ #include "ScriptEngines.h"
+@@ -276,7 +277,7 @@ int ScriptManager::processLevelMaxRetries { ScriptRequest::MAX_RETRIES };
+ ScriptManager::ScriptManager(Context context, const QString& scriptContents, const QString& fileNameString) :
+     QObject(),
+     _context(context),
+-    _engine(newScriptEngine(this)),
++    _engine(newScriptEngineForFile(this, fileNameString)),
+     _scriptContents(scriptContents),
+     _timerFunctionMap(),
+     _fileNameString(fileNameString),
+@@ -1078,6 +1079,9 @@ void ScriptManager::run() {
+             _engine->processEvents();
+             processedEvents = true;
+             _engine->perManagerLoopIterationCleanup();
++            if (_luaEntityEngine) {
++                _luaEntityEngine->perManagerLoopIterationCleanup();
++            }
+         }
+ 
+         PROFILE_RANGE(script, "ScriptMainLoop");
+@@ -2184,7 +2188,9 @@ void ScriptManager::entityScriptContentAvailable(const EntityItemID& entityID, c
+ 
+     // SYNTAX ERRORS
+     //auto syntaxError = _engine->lintScript(contents, fileName);
+-    auto program = _engine->newProgram( contents, fileName );
++    // ".lua" entity scripts run in this manager's Lua engine, everything else in the main engine
++    ScriptEnginePointer entityEngine = ScriptEngineLua::isLuaScriptName(fileName) ? luaEntityEngine() : _engine;
++    auto program = entityEngine->newProgram( contents, fileName );
+     auto syntaxCheck = program->checkSyntax();
+     if (syntaxCheck->state() != ScriptSyntaxCheckResult::Valid) {
+         auto message = syntaxCheck->errorMessage();
+@@ -2434,17 +2440,17 @@ void ScriptManager::entityScriptContentAvailable(const EntityItemID& entityID, c
+     ScriptValue entityScriptConstructor, entityScriptObject;
+     QUrl sandboxURL = currentSandboxURL.isEmpty() ? scriptOrURL : currentSandboxURL;
+     auto initialization = [&]{
+-        entityScriptConstructor = _engine->evaluate(contents, fileName);
++        entityScriptConstructor = entityEngine->evaluate(contents, fileName);
+         //V8TODO: check if entityScriptConstructor is a function or not
+         //Throw V8 exception if it's not?
+         entityScriptObject = entityScriptConstructor.construct();
+ 
+-        if (_engine->hasUncaughtException()) {
++        if (entityEngine->hasUncaughtException()) {
+             // V8TODO: Why were we copying the uncaught exception here? Does anything
+             // actually make use of that?
+             //  entityScriptObject = _engine->cloneUncaughtException("(construct " + entityID.toString() + ")");
+-            entityScriptObject = _engine->nullValue();
+-            _engine->clearExceptions();
++            entityScriptObject = entityEngine->nullValue();
++            entityEngine->clearExceptions();
+         }
+     };
+ 
+@@ -2759,7 +2765,7 @@ void ScriptManager::callEntityScriptMethod(const EntityItemID& entityID, const Q
+             }
+ 
+             if (callAllowed && entityScript.property(methodName).isFunction()) {
+-                auto scriptEngine = engine().get();
++                auto scriptEngine = entityScript.engine().get();
+ 
+                 ScriptValueList args;
+                 args << EntityItemIDtoScriptValue(scriptEngine, entityID);
+@@ -2835,7 +2841,7 @@ void ScriptManager::callEntityScriptMethodForScript(const EntityItemID& entityID
+         }
+ 
+         if (callAllowed && entityScript.property(methodName).isFunction()) {
+-            auto scriptEngine = engine().get();
++            auto scriptEngine = entityScript.engine().get();
+ 
+             ScriptValueList args;
+             args << EntityItemIDtoScriptValue(scriptEngine, entityID);
+@@ -2885,7 +2891,7 @@ void ScriptManager::callEntityScriptMethodForScript(const EntityItemID& entityID
+         ScriptValue entityScript = details.scriptObject;  // previously loaded
+ 
+         if (entityScript.property(methodName).isFunction()) {
+-            auto scriptEngine = engine().get();
++            auto scriptEngine = entityScript.engine().get();
+ 
+             ScriptValueList args;
+             args << EntityItemIDtoScriptValue(scriptEngine, entityID);
+@@ -2928,7 +2934,7 @@ void ScriptManager::callEntityScriptMethod(const EntityItemID& entityID, const Q
+         if (isEntityScriptRunning(entityID, details.scriptText)) {
+             ScriptValue entityScript = details.scriptObject;  // previously loaded
+             if (entityScript.property(methodName).isFunction()) {
+-                auto scriptEngine = engine().get();
++                auto scriptEngine = entityScript.engine().get();
+ 
+                 ScriptValueList args;
+                 args << EntityItemIDtoScriptValue(scriptEngine, entityID);
+@@ -2971,7 +2977,7 @@ void ScriptManager::callEntityScriptMethod(const EntityItemID& entityID, const Q
+         if (isEntityScriptRunning(entityID, details.scriptText)) {
+             ScriptValue entityScript = details.scriptObject;  // previously loaded
+             if (entityScript.property(methodName).isFunction()) {
+-                auto scriptEngine = engine().get();
++                auto scriptEngine = entityScript.engine().get();
+ 
+                 ScriptValueList args;
+                 args << EntityItemIDtoScriptValue(scriptEngine, entityID);
+@@ -3026,6 +3032,47 @@ ScriptValue ScriptManager::evaluate(const QString& program, const QString& fileN
+ 
+ void ScriptManager::requestGarbageCollection() {
+     _engine->requestCollectGarbage();
++    if (_luaEntityEngine) {
++        _luaEntityEngine->requestCollectGarbage();
++    }
++}
++
++ScriptEnginePointer ScriptManager::luaEntityEngine() {
++    if (_luaEntityEngine) {
++        return _luaEntityEngine;
++    }
++    auto lua = std::make_shared<ScriptEngineLua>(this);
++    lua->setThread(thread());
++
++    // Value converters: the type initializers only register converters on manager->engine(),
++    // so run them once more with the Lua engine in that place.
++    ScriptEnginePointer mainEngine = _engine;
++    _engine = lua;
++    runStaticTypesInitializers(this);
++    _engine = mainEngine;
++    _luaEntityEngine = lua;
++
++    // Share the scripting interfaces already registered in the main engine (Script, Entities, Vec3,
++    // Messages, ...): the same C++ objects, bound to Lua. Natives registered as plain functions
++    // (for example Entities.getMultipleEntityProperties) are not carried over.
++    auto mainScope = _engine->getScopeGuard();
++    auto luaScope = lua->getScopeGuard();
++    ScriptValue mainGlobal = _engine->globalObject();
++    for (const QString& name : mainGlobal.getPropertyNames()) {
++        ScriptValue value = mainGlobal.property(name);
++        if (QObject* object = value.toQObject()) {
++            lua->registerGlobalObject(luaScope.get(), name, object);
++        } else if (value.isNumber() && name == "TREE_SCALE") {
++            lua->globalObject().setProperty(name, lua->newValue(value.toNumber()));
++        }
++    }
++    lua->globalObject().setProperty("print", lua->newFunction(debugPrint));
++    if (_context != NETWORKLESS_TEST_SCRIPT) {
++        lua->globalObject().setProperty("XMLHttpRequest", lua->newFunction(XMLHttpRequestClass::constructor));
++        lua->globalObject().setProperty("WebSocket", lua->newFunction(WebSocketClass::constructor));
++    }
++    qCDebug(scriptengine) << "Lua entity script engine initialized for" << getFilename();
++    return lua;
+ }
+ 
+ void ScriptManager::logBacktrace(const QString &title) {
+diff --git a/libraries/script-engine/src/ScriptManager.h b/libraries/script-engine/src/ScriptManager.h
+index d3c31e3791..f5379e0955 100644
+--- a/libraries/script-engine/src/ScriptManager.h
++++ b/libraries/script-engine/src/ScriptManager.h
+@@ -1505,6 +1505,13 @@ protected:
+     // Is called by the constructor, bceause all types need to be registered before method discovery with ScriptObjectV8Proxy::investigate()
+     void initMetaTypes();
+ 
++    /**
++     * @brief Returns this manager's Lua engine for ".lua" entity scripts, creating it on first use.
++     *
++     * It shares the scripting interfaces registered in the main engine.
++     */
++    ScriptEnginePointer luaEntityEngine();
++
+     /**
+      * @brief Initializes the underlying scripting engine
+      *
+@@ -1652,6 +1659,7 @@ protected:
+     Context _context;
+     Type _type;
+     ScriptEnginePointer _engine;
++    ScriptEnginePointer _luaEntityEngine;  // created on the first ".lua" entity script, see luaEntityEngine()
+     QString _scriptContents;
+     QString _parentURL;
+     std::atomic<bool> _isFinished { false };
+diff --git a/libraries/script-engine/src/XMLHttpRequestClass.cpp b/libraries/script-engine/src/XMLHttpRequestClass.cpp
+index 46e35d0c96..241d68fe9f 100644
+--- a/libraries/script-engine/src/XMLHttpRequestClass.cpp
++++ b/libraries/script-engine/src/XMLHttpRequestClass.cpp
+@@ -17,6 +17,7 @@
+ #include "XMLHttpRequestClass.h"
+ 
+ #include <QEventLoop>
++#include <QJsonDocument>
+ #include <qurlquery.h>
+ 
+ #include <AccountManager.h>
+@@ -227,7 +228,12 @@ void XMLHttpRequestClass::requestFinished() {
+     if (_errorCode == QNetworkReply::NoError) {
+         _rawResponseData.append(_reply->readAll());
+         auto scopeGuard = _engine->getScopeGuard();
+-        if (_responseType == "json") {
++        if (_responseType == "json" && _engine->language() != "javascript") {
++            QJsonParseError parseError;
++            QJsonDocument document = QJsonDocument::fromJson(_rawResponseData, &parseError);
++            _responseData = parseError.error == QJsonParseError::NoError ? _engine->newVariant(document.toVariant())
++                                                                         : _engine->nullValue();
++        } else if (_responseType == "json") {
+             // V8TODO: V8 JSON parser needs to be used instead
+             // V8TODO: make sure this always happens on script engine thread on script engines that have a script manager
+             _responseData = _engine->evaluate("(" + QString(_rawResponseData.data()) + ")");
