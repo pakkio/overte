@@ -15,7 +15,9 @@
 #ifndef hifi_Application_h
 #define hifi_Application_h
 
+#include <QtCore/QPointer>
 #include <QtWidgets/QApplication>
+#include <QtWidgets/QSplashScreen>
 
 #include <AbstractScriptingServicesInterface.h>
 #include <AbstractUriHandler.h>
@@ -335,6 +337,9 @@ public:
 
     // Physics
     bool isPhysicsEnabled() const { return _physicsEnabled; }
+
+    // Takes away the picture that covers the window until the first frame has been drawn.
+    void closeStartupSplash() { if (_startupSplash) { _startupSplash->close(); } }
     PhysicsEnginePointer getPhysicsEngine() { return _physicsEngine; }
     const GameWorkload& getGameWorkload() const { return _gameWorkload; }
 
@@ -949,6 +954,7 @@ private:
     PhysicsEnginePointer _physicsEngine;
 
     bool _physicsEnabled { false };
+    QPointer<QSplashScreen> _startupSplash;
     // This is needed so that physics do not get re-enabled before safe landing starts when moving from
     // serverless to domain server.
     // It's set to true by Application::clearDomainOctreeData and is cleared by Application::setIsServerlessMode

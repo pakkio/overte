@@ -35,6 +35,7 @@
 
 #include <display-plugins/CompositorHelper.h>
 #include <QMetaObject>
+#include <QTimer>
 #include "ui/Stats.h"
 #include "Application.h"
 
@@ -269,19 +270,8 @@ void GraphicsEngine::render_performFrame() {
     }
 
     std::queue<Application::SnapshotOperator> snapshotOperators;
-    if (!_programsCompiled.load()) {
-        if (_texture->isLoaded()) {
-            gpu::doInBatch("splashFrame", _gpuContext, [&](gpu::Batch& batch) {
-                batch.setFramebuffer(finalFramebuffer);
-                batch.enableSkybox(true);
-                batch.enableStereo(isStereo);
-                batch.clearDepthStencilFramebuffer(1.0, 0);
-                batch.setViewportTransform({ 0, 0, finalFramebuffer->getSize() });
-                batch.setResourceTexture(0, _texture->getGPUTexture());
-                _splashScreen->render(batch, viewFrustum, renderArgs._renderMethod == RenderArgs::RenderMethod::FORWARD, render::RenderEngine::TS_BACKGROUND_VIEW);
-            });
-        }
-    } else {
+    const bool programsCompiled = _programsCompiled.load();
+    if (programsCompiled) {
         {
             PROFILE_RANGE(render, "/renderOverlay");
             PerformanceTimer perfTimer("renderOverlay");
@@ -304,6 +294,43 @@ void GraphicsEngine::render_performFrame() {
             renderArgs._blitFramebuffer = finalFramebuffer;
             render_runRenderFrame(&renderArgs);
         }
+    }
+
+    // The splash is drawn over the scene, which keeps loading underneath, until the place we are going
+    // to is ready. With cached shaders that can be quick, so it also stays long enough to be read.
+    bool showSplash = !programsCompiled;
+#ifndef Q_OS_ANDROID
+    if (programsCompiled && !_splashDone) {
+        const auto SPLASH_MIN_DURATION = std::chrono::seconds(5);
+        // Don't hide Interface forever if the place never loads.
+        const auto SPLASH_MAX_DURATION = std::chrono::seconds(60);
+        const bool shown = _splashShownAt != std::chrono::steady_clock::time_point();
+        const auto elapsed = std::chrono::steady_clock::now() - _splashShownAt;
+        showSplash = !_texture->isFailed() &&
+            (!shown || elapsed < SPLASH_MIN_DURATION || (!qApp->isPhysicsEnabled() && elapsed < SPLASH_MAX_DURATION));
+        _splashDone = !showSplash;
+    }
+#endif
+    if (showSplash && _texture->isLoaded()) {
+        if (_splashShownAt == std::chrono::steady_clock::time_point()) {
+            _splashShownAt = std::chrono::steady_clock::now();
+            // This frame is about to appear, so the picture covering the window can go.
+            QTimer::singleShot(300, qApp, [] { qApp->closeStartupSplash(); });
+        }
+        // On a screen, look straight at the picture whichever way the avatar is facing.
+        ViewFrustum splashView = viewFrustum;
+        if (!isStereo) {
+            splashView.setOrientation(glm::quat(1.0f, 0.0f, 0.0f, 0.0f));
+        }
+        gpu::doInBatch("splashFrame", _gpuContext, [&](gpu::Batch& batch) {
+            batch.setFramebuffer(finalFramebuffer);
+            batch.enableSkybox(true);
+            batch.enableStereo(isStereo);
+            batch.clearDepthStencilFramebuffer(1.0, 0);
+            batch.setViewportTransform({ 0, 0, finalFramebuffer->getSize() });
+            batch.setResourceTexture(0, _texture->getGPUTexture());
+            _splashScreen->render(batch, splashView, renderArgs._renderMethod == RenderArgs::RenderMethod::FORWARD, render::RenderEngine::TS_BACKGROUND_VIEW);
+        });
     }
 
     auto frame = getGPUContext()->endFrame();

@@ -10,6 +10,8 @@
 #ifndef hifi_GraphicsEngine_h
 #define hifi_GraphicsEngine_h
 
+#include <chrono>
+
 #include <gl/OffscreenGLCanvas.h>
 #ifdef USE_GL
 #include <gl/GLWidget.h>
@@ -209,6 +211,16 @@ protected:
      * Splash screen texture. Shown as a skybox before the shaders load and compile.
      */
     NetworkTexturePointer _texture;
+
+    /**
+     * When the splash screen was first drawn; unset until then.
+     */
+    std::chrono::steady_clock::time_point _splashShownAt;
+
+    /**
+     * Set once the splash screen has been taken away; it does not come back.
+     */
+    bool _splashDone { false };
 #ifndef Q_OS_ANDROID
     /**
      * Changes to true when the shaders are loaded and compiled.

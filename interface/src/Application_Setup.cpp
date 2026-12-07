@@ -21,6 +21,9 @@
 #include <QFontDatabase>
 #include <QtCore/QCommandLineParser>
 #include <QtCore/QResource>
+#include <QtCore/QTimer>
+#include <QtGui/QPainter>
+#include <PathUtils.h>
 #include <QtQml/QQmlContext>
 #include <QtQuick/QQuickWindow>
 
@@ -794,6 +797,28 @@ void Application::initialize(const QCommandLineParser &parser) {
 
     _window->restoreGeometry();
     _window->setVisible(true);
+
+#ifndef Q_OS_ANDROID
+    // Starting the graphics takes a while, and until then the window is blank: cover it with the splash picture.
+    {
+        QPixmap cover(_window->size());
+        cover.fill(Qt::black);
+        const QImage picture(PathUtils::resourcesPath() + "images/splashShaders.png");
+        if (!picture.isNull()) {
+            const QImage scaled = picture.scaled(cover.width() * 9 / 10, cover.height() * 45 / 100,
+                                                 Qt::KeepAspectRatio, Qt::SmoothTransformation);
+            QPainter painter(&cover);
+            painter.drawImage((cover.width() - scaled.width()) / 2, (cover.height() - scaled.height()) / 2, scaled);
+        }
+        _startupSplash = new QSplashScreen(cover);
+        _startupSplash->setAttribute(Qt::WA_DeleteOnClose);
+        _startupSplash->move(_window->mapToGlobal(QPoint(0, 0)));
+        _startupSplash->show();
+        _startupSplash->repaint();
+        // Never leave it there if no frame is ever drawn.
+        QTimer::singleShot(30000, _startupSplash.data(), &QWidget::close);
+    }
+#endif
 
     _primaryWidget->setFocusPolicy(Qt::StrongFocus);
     _primaryWidget->setFocus();
