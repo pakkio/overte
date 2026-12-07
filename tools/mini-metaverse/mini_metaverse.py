@@ -264,6 +264,26 @@ def page(title, body, user=None, message="", error=""):
 # HTTP handler
 # ---------------------------------------------------------------------------------------------------------------------
 
+
+def _der_len(n):
+    if n < 0x80:
+        return bytes([n])
+    raw = n.to_bytes((n.bit_length() + 7) // 8, "big")
+    return bytes([0x80 | len(raw)]) + raw
+
+
+def spki_public_key(b64_key):
+    """Interface uploads an RSA key as PKCS#1 (i2d_RSAPublicKey) but the domain-server
+    reads it with d2i_RSA_PUBKEY, which wants SubjectPublicKeyInfo. Wrap it if needed."""
+    der = base64.b64decode(b64_key)
+    # Already SPKI: SEQUENCE { SEQUENCE { OID rsaEncryption ... } ... }
+    if b"\x2a\x86\x48\x86\xf7\x0d\x01\x01\x01" in der[:24]:
+        return b64_key
+    algorithm = bytes.fromhex("300d06092a864886f70d0101010500")
+    bit_string = b"\x03" + _der_len(len(der) + 1) + b"\x00" + der
+    body = algorithm + bit_string
+    return base64.b64encode(b"\x30" + _der_len(len(body)) + body).decode()
+
 class Handler(BaseHTTPRequestHandler):
     server_version = "OverteMiniMetaverse/1.0"
     store = None        # set in main()
@@ -358,7 +378,12 @@ class Handler(BaseHTTPRequestHandler):
         return self.store.token_user(token, "web") + (token,)
 
     def session_cookie(self, token, max_age):
-        return "mmv_session=%s; Path=/; HttpOnly; SameSite=Strict; Max-Age=%d" % (token, max_age)
+        secure = "; Secure" if self.is_https() else ""
+        return "mmv_session=%s; Path=/; HttpOnly; SameSite=Strict; Max-Age=%d%s" % (token, max_age, secure)
+
+    def is_https(self):
+        # Behind a TLS reverse proxy (Caddy, nginx) the proxy tells us the original scheme.
+        return self.headers.get("X-Forwarded-Proto", "").lower() == "https"
 
     # --- dispatch ---
 
@@ -440,7 +465,7 @@ class Handler(BaseHTTPRequestHandler):
             user = store.user_by_name(match.group(1))
             if not user or not user["public_key"]:
                 return self.fail(404, "no public key for that user")
-            return self.success({"public_key": user["public_key"], "username": user["username"]})
+            return self.success({"public_key": spki_public_key(user["public_key"]), "username": user["username"]})
 
         match = re.fullmatch(r"/api/v1/users/([^/]+)/location", path)
         if match and method == "GET":
@@ -545,7 +570,8 @@ class Handler(BaseHTTPRequestHandler):
         self.html(404, page("Not found", "<p>Page not found.</p>", user))
 
     def home(self, user, args):
-        base = self.public_url or ("http://%s%s" % (self.headers.get("Host", "localhost"), self.base_path))
+        base = self.public_url or ("%s://%s%s" % ("https" if self.is_https() else "http",
+                                                  self.headers.get("Host", "localhost"), self.base_path))
         online = self.store.one("SELECT COUNT(*) AS n FROM users WHERE last_seen > ?",
                                 (time.time() - ONLINE_WINDOW,))["n"]
         total = self.store.one("SELECT COUNT(*) AS n FROM users")["n"]
