@@ -38,12 +38,23 @@ function toPython(value) {
     return value === undefined || value === null ? Sk.builtin.none.none$ : Sk.ffi.remapToPy(value);
 }
 
+// Skulpt runs the code it compiles with eval(). In Interface the global eval() does nothing when it is
+// called from a timer or download callback, which is where scripts are loaded, so it gets a direct eval.
+function evaluate() {
+    return eval(arguments[0]); // eslint-disable-line no-eval
+}
+
 function configure() {
     if (ready) {
         return;
     }
     Script.include(SKULPT_URL);
     Script.include(STDLIB_URL);
+    var skulptGlobal = Object.create(Sk.global);
+    skulptGlobal.eval = evaluate;
+    Sk.global = skulptGlobal;
+    // Python's jseval() would now run inside this module and see the other scripts.
+    delete Sk.builtins.jseval;
     Sk.configure({
         __future__: Sk.python3,
         output: function (text) {

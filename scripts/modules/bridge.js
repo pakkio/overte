@@ -316,7 +316,9 @@ Instance.prototype = {
     }
 };
 
-// Builds the entity script class. "start(instance)" loads the language and runs the user's script.
+// Builds the entity script object. "start(instance)" loads the language and runs the user's script.
+// Interface runs "new" on the wrapper script, so the wrapper has to return an object: given the class
+// itself, Interface would find no preload and no click handlers on it.
 function entityClass(start) {
     function ScriptedEntity() {}
 
@@ -349,7 +351,7 @@ function entityClass(start) {
             }
         }
     };
-    return ScriptedEntity;
+    return new ScriptedEntity();
 }
 
 // Stands in for the instance until the script has been downloaded.
