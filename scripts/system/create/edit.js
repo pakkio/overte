@@ -53,10 +53,10 @@
     var DEFAULT_IMAGE = Script.getExternalPath(Script.ExternalPaths.Assets, "Bazaar/Assets/Textures/Defaults/Interface/default_image.jpg");
     var DEFAULT_PARTICLE = Script.getExternalPath(Script.ExternalPaths.Assets, "Bazaar/Assets/Textures/Defaults/Interface/default_particle.png");
 
-    // Opens a script in the Script Editor. If it is a JS wrapper that loads a .lua file through
-    // Script.resolvePath("x.lua"), the Lua file is opened instead; otherwise the script itself.
+    // Opens a script in the Script Editor. If it is a JS wrapper that loads a .lua or .py file through
+    // Script.resolvePath("x.lua"), that file is opened instead; otherwise the script itself.
     function openScriptInEditor(url) {
-        if (!/^https?:/i.test(url) || /\.lua(\?|$)/i.test(url)) {
+        if (!/^https?:/i.test(url) || /\.(lua|py)(\?|$)/i.test(url)) {
             Window.openInScriptEditor(url);
             return;
         }
@@ -66,7 +66,7 @@
                 return;
             }
             var target = url;
-            var match = request.status === 200 && /resolvePath\(\s*["']([^"']+\.lua)["']\s*\)/.exec(request.responseText);
+            var match = request.status === 200 && /resolvePath\(\s*["']([^"']+\.(?:lua|py))["']\s*\)/.exec(request.responseText);
             if (match) {
                 target = url.replace(/[?#].*$/, "").replace(/[^\/]*$/, "") + match[1];
             }
