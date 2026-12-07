@@ -229,7 +229,8 @@ std::string takeError() {
 
 PyObject* callJson(const char* function, PyObject* argument) {
     PyObject* json = PyImport_ImportModule("json");
-    PyObject* result = json ? PyObject_CallMethod(json, function, "O", argument) : nullptr;
+    // "(O)": with a plain "O", a tuple would be spread over several arguments instead of being passed itself.
+    PyObject* result = json ? PyObject_CallMethod(json, function, "(O)", argument) : nullptr;
     Py_XDECREF(json);
     return result;
 }

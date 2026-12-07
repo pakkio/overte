@@ -17,17 +17,20 @@
 #include "XMLHttpRequestClass.h"
 
 #include <QEventLoop>
+#include <QFileInfo>
 #include <qurlquery.h>
 
 #include <AccountManager.h>
 #include <NetworkAccessManager.h>
 #include <NetworkingConstants.h>
 #include <MetaverseAPI.h>
+#include <PathUtils.h>
 
 #include "ResourceRequestObserver.h"
 #include "ScriptContext.h"
 #include "ScriptEngine.h"
 #include "ScriptEngineCast.h"
+#include "ScriptManager.h"
 #include "ScriptValue.h"
 
 Q_DECLARE_METATYPE(QByteArray*)
@@ -193,7 +196,23 @@ void XMLHttpRequestClass::send(const ScriptValue& data) {
 
 void XMLHttpRequestClass::doSend() {
     DependencyManager::get<ResourceRequestObserver>()->update(_url, -1, "XMLHttpRequestClass::doSend");
-    _reply = NetworkAccessManager::getInstance().sendCustomRequest(_request, _method.toLatin1(), _sendData);
+    // Qt reads local files only through get(), not through a custom request. Only client scripts may read them,
+    // never scripts on entities: any file for a script that was itself run from this computer, and only the
+    // scripts that come with Interface (such as the Lua and Python libraries) for the others.
+    const auto manager = _engine->manager();
+    bool mayRead = false;
+    if (_method.compare("GET", Qt::CaseInsensitive) == 0 && _url.isLocalFile() && _url.host().isEmpty() &&
+            manager && manager->isClientScript()) {
+        const QUrl scriptUrl(manager->getAbsoluteFilename());
+        const QString bundled = QFileInfo(PathUtils::defaultScriptsLocation().toLocalFile()).canonicalFilePath();
+        mayRead = (scriptUrl.isLocalFile() && scriptUrl.host().isEmpty()) ||
+            (!bundled.isEmpty() && QFileInfo(_url.toLocalFile()).canonicalFilePath().startsWith(bundled + "/"));
+    }
+    if (mayRead) {
+        _reply = NetworkAccessManager::getInstance().get(_request);
+    } else {
+        _reply = NetworkAccessManager::getInstance().sendCustomRequest(_request, _method.toLatin1(), _sendData);
+    }
     connectToReply(_reply);
 
     if (_timeout > 0) {
