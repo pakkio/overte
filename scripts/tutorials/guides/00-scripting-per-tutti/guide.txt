@@ -1,0 +1,1 @@
+Scripting per tutti (JavaScript, Lua, Python)
