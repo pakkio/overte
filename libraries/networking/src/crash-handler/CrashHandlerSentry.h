@@ -6,6 +6,9 @@
 #include "CrashHandler.h"
 #include <QMutex>
 
+// Declared only when Sentry is enabled, so moc emits nothing for it otherwise.
+#if HAS_SENTRY
+
 class CrashHandlerSentry : public CrashHandler {
     Q_OBJECT
 
@@ -39,5 +42,7 @@ class CrashHandlerSentry : public CrashHandler {
         QVariantMap _context;
 };
 
+
+#endif // HAS_SENTRY
 
 #endif
