@@ -11,6 +11,7 @@
 #ifndef overte_NativeVM_h
 #define overte_NativeVM_h
 
+#include <chrono>
 #include <functional>
 #include <memory>
 #include <string>
@@ -30,7 +31,10 @@ public:
     virtual std::string dispatch(const std::string& arguments) = 0;
 };
 
-std::unique_ptr<NativeVM> createNativeLua(NativeVM::Invoke invoke);
+// A Lua call that computes for longer than "timeLimit" is aborted and the script is disabled.
+// Once "isStopping" returns true only a short grace period is left, for the ending handlers.
+std::unique_ptr<NativeVM> createNativeLua(NativeVM::Invoke invoke, std::function<bool()> isStopping,
+                                          std::chrono::milliseconds timeLimit = std::chrono::seconds(10));
 
 // Returns nullptr when Interface was built without Python.
 std::unique_ptr<NativeVM> createNativePython(NativeVM::Invoke invoke);

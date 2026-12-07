@@ -80,7 +80,8 @@ int NativeScripting::createLua(const ScriptValue& invoke) {
     }
     auto session = std::make_shared<Session>();
     session->invoke = invoke;
-    session->vm = createNativeLua(makeInvoke(session));
+    ScriptManager* manager = _manager;
+    session->vm = createNativeLua(makeInvoke(session), [manager] { return manager->isStopping(); });
     _sessions[++_nextId] = session;
     return _nextId;
 }

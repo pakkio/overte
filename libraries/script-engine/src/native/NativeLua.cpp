@@ -3,7 +3,7 @@
 //  libraries/script-engine/src/native
 //
 //  Sandboxed Lua 5.4. Entity scripts come from the worlds people visit, so the state has no
-//  file, process or debug libraries, cannot load bytecode, and has a memory limit.
+//  file, process or debug libraries, cannot load bytecode, and has memory and time limits.
 //
 //  Distributed under the Apache License, Version 2.0.
 //  See the accompanying file LICENSE or http://www.apache.org/licenses/LICENSE-2.0.html
@@ -11,11 +11,14 @@
 
 #include "NativeVM.h"
 
+#include <algorithm>
 #include <cmath>
 #include <cstdlib>
 #include <cstring>
 
 #include <lua.hpp>
+
+#include "overtelua.h"
 
 #include <QtCore/QJsonArray>
 #include <QtCore/QJsonDocument>
@@ -25,6 +28,9 @@ namespace {
 
 const size_t MEMORY_LIMIT = 256 * 1024 * 1024;
 const int MAX_DEPTH = 16;
+const int HOOK_INSTRUCTIONS = 1000;
+const size_t TICK_WORK = 65536;
+const std::chrono::milliseconds STOPPING_TIME_LIMIT { 1000 };
 const double MAX_EXACT_INTEGER = 9007199254740992.0;
 
 // Runs once in every new state, before overte.lua. Its argument is the C function "invoke".
@@ -40,6 +46,41 @@ function load(chunk, name, mode, env)
     return raw_load(chunk, name, "t", env)
 end
 dofile, loadfile, string.dump = nil, nil, nil
+
+-- The time limit is a debug hook, and Lua switches hooks off inside finalizers, inside the
+-- message handler of an error raised by a hook, and when closing a coroutine that such an
+-- error killed. Remove those ways of running code.
+local raw_setmetatable, raw_rawget, raw_type, raw_error, raw_pcall = setmetatable, rawget, type, error, pcall
+local create, resume = coroutine.create, coroutine.resume
+
+function setmetatable(object, metatable)
+    if raw_type(metatable) == "table" and raw_rawget(metatable, "__gc") ~= nil then
+        raw_error("__gc is not allowed", 2)
+    end
+    return raw_setmetatable(object, metatable)
+end
+
+local function handled(handler, ok, ...)
+    if ok then
+        return true, ...
+    end
+    return false, (handler((...)))
+end
+function xpcall(f, handler, ...)
+    return handled(handler, raw_pcall(f, ...))
+end
+
+local function unwrap(ok, ...)
+    if not ok then
+        raw_error((...), 0)
+    end
+    return ...
+end
+function coroutine.wrap(f)
+    local thread = create(f)
+    return function(...) return unwrap(resume(thread, ...)) end
+end
+coroutine.close = nil
 
 -- "require" only reads .lua files from the folder of the running script.
 package = { loaded = {} }
@@ -162,7 +203,18 @@ void pushJson(lua_State* L, const QJsonValue& value, int depth) {
 
 class NativeLua : public NativeVM {
 public:
-    explicit NativeLua(Invoke invoke) : _invoke(std::move(invoke)) {}
+    // The hook does not run inside C functions, so the library loops call this.
+    static void tick(lua_State* L, size_t work) {
+        thread_local size_t done = 0;
+        done += work;
+        if (done >= TICK_WORK) {
+            done = 0;
+            checkTime(L, nullptr);
+        }
+    }
+
+    NativeLua(Invoke invoke, std::function<bool()> isStopping, std::chrono::milliseconds timeLimit) :
+        _invoke(std::move(invoke)), _isStopping(std::move(isStopping)), _timeLimit(timeLimit) {}
 
     ~NativeLua() override {
         if (_state) {
@@ -171,54 +223,118 @@ public:
     }
 
     std::string load(const std::string& library, const std::string& source, const std::string& name) override {
+        if (_state) {
+            return "the Lua script is already loaded";
+        }
         _state = lua_newstate(allocate, this);
         if (!_state) {
             return "could not create the Lua state";
         }
-        const luaL_Reg libraries[] = {
-            { LUA_GNAME, luaopen_base }, { LUA_COLIBNAME, luaopen_coroutine }, { LUA_TABLIBNAME, luaopen_table },
-            { LUA_STRLIBNAME, luaopen_string }, { LUA_MATHLIBNAME, luaopen_math }, { LUA_UTF8LIBNAME, luaopen_utf8 }
-        };
-        for (const auto& entry : libraries) {
-            luaL_requiref(_state, entry.name, entry.func, 1);
-            lua_pop(_state, 1);
-        }
+        *static_cast<NativeLua**>(lua_getextraspace(_state)) = this;
+        // New coroutines inherit the hook.
+        lua_sethook(_state, checkTime, LUA_MASKCOUNT | LUA_MASKCALL, HOOK_INSTRUCTIONS);
 
-        if (luaL_loadbufferx(_state, PRELUDE, strlen(PRELUDE), "@prelude", "t") != LUA_OK) {
-            return popError();
-        }
-        lua_pushlightuserdata(_state, this);
-        lua_pushcclosure(_state, invokeFromLua, 1);
-        if (lua_pcall(_state, 1, 0, 0) != LUA_OK) {
-            return popError();
-        }
-
-        std::string error = run(library, "overte.lua", 0);
-        if (!error.empty()) {
-            return error;
-        }
-        // Keep overte._dispatch at hand, so that events do not have to be compiled each time.
-        error = run("return require('overte')._dispatch", "dispatch", 1);
-        if (!error.empty()) {
-            return error;
-        }
-        _dispatch = luaL_ref(_state, LUA_REGISTRYINDEX);
-        return run(source, name, 0);
+        const Chunks chunks { this, library, source, "@" + name };
+        return protectedCall(loadChunks, &chunks);
     }
 
     std::string dispatch(const std::string& arguments) override {
-        if (!_state || _dispatch == LUA_NOREF) {
+        if (!_state || _dispatch == LUA_NOREF || _timedOut) {
             return std::string();
         }
-        const QJsonArray array = QJsonDocument::fromJson(QByteArray::fromStdString(arguments)).array();
-        lua_rawgeti(_state, LUA_REGISTRYINDEX, _dispatch);
-        for (const auto& value : array) {
-            pushJson(_state, value, 0);
-        }
-        return lua_pcall(_state, array.size(), 0, 0) == LUA_OK ? std::string() : popError();
+        const Event event { this, QJsonDocument::fromJson(QByteArray::fromStdString(arguments)).array() };
+        return protectedCall(callDispatch, &event);
     }
 
 private:
+    using Clock = std::chrono::steady_clock;
+
+    struct Chunks {
+        NativeLua* self;
+        const std::string& library;
+        const std::string& source;
+        const std::string name;
+    };
+
+    struct Event {
+        NativeLua* self;
+        const QJsonArray arguments;
+    };
+
+    // Every use of the state that can allocate goes through here: outside of a protected
+    // call, running out of memory aborts the whole program.
+    std::string protectedCall(lua_CFunction function, const void* data) {
+        if (_depth++ == 0) {
+            _start = Clock::now();
+        }
+        // Neither of these two pushes allocates.
+        lua_pushcfunction(_state, function);
+        lua_pushlightuserdata(_state, const_cast<void*>(data));
+        const std::string error = lua_pcall(_state, 1, 0, 0) == LUA_OK ? std::string() : popError();
+        _depth--;
+        return error;
+    }
+
+    // Lua errors skip C++ destructors, so these functions own no C++ objects.
+    static void run(lua_State* L, const char* source, size_t size, const char* name, int results) {
+        if (luaL_loadbufferx(L, source, size, name, "t") != LUA_OK) {
+            lua_error(L);
+        }
+        lua_call(L, 0, results);
+    }
+
+    static int loadChunks(lua_State* L) {
+        const auto chunks = static_cast<const Chunks*>(lua_touserdata(L, 1));
+        const luaL_Reg libraries[] = {
+            { LUA_GNAME, luaopen_base }, { LUA_COLIBNAME, luaopen_coroutine }, { LUA_TABLIBNAME, overte_luaopen_table },
+            { LUA_STRLIBNAME, overte_luaopen_string }, { LUA_MATHLIBNAME, luaopen_math }, { LUA_UTF8LIBNAME, luaopen_utf8 }
+        };
+        for (const auto& entry : libraries) {
+            luaL_requiref(L, entry.name, entry.func, 1);
+            lua_pop(L, 1);
+        }
+
+        if (luaL_loadbufferx(L, PRELUDE, strlen(PRELUDE), "@prelude", "t") != LUA_OK) {
+            return lua_error(L);
+        }
+        lua_pushlightuserdata(L, chunks->self);
+        lua_pushcclosure(L, invokeFromLua, 1);
+        lua_call(L, 1, 0);
+
+        run(L, chunks->library.data(), chunks->library.size(), "@overte.lua", 0);
+        // Keep overte._dispatch at hand, so that events do not have to be compiled each time.
+        const char* getDispatch = "return require('overte')._dispatch";
+        run(L, getDispatch, strlen(getDispatch), "@dispatch", 1);
+        chunks->self->_dispatch = luaL_ref(L, LUA_REGISTRYINDEX);
+        run(L, chunks->source.data(), chunks->source.size(), chunks->name.c_str(), 0);
+        return 0;
+    }
+
+    static int callDispatch(lua_State* L) {
+        const auto event = static_cast<const Event*>(lua_touserdata(L, 1));
+        lua_rawgeti(L, LUA_REGISTRYINDEX, event->self->_dispatch);
+        const int size = event->arguments.size();
+        luaL_checkstack(L, size, "too many event arguments");
+        for (int i = 0; i < size; i++) {
+            pushJson(L, event->arguments.at(i), 0);
+        }
+        lua_call(L, size, 0);
+        return 0;
+    }
+
+    static void checkTime(lua_State* L, lua_Debug*) {
+        NativeLua* self = *static_cast<NativeLua**>(lua_getextraspace(L));
+        const auto limit = self->_isStopping && self->_isStopping() ?
+            std::min(self->_timeLimit, STOPPING_TIME_LIMIT) : self->_timeLimit;
+        if (!self->_timedOut && Clock::now() - self->_start < limit) {
+            return;
+        }
+        self->_timedOut = true;
+        // From now on fail at every instruction, so that pcall cannot keep the script running.
+        lua_sethook(L, checkTime, LUA_MASKCOUNT | LUA_MASKCALL, 1);
+        luaL_error(L, "the script ran for too long and was stopped");
+    }
+
     static void* allocate(void* userData, void* pointer, size_t oldSize, size_t newSize) {
         auto self = static_cast<NativeLua*>(userData);
         const size_t previous = pointer ? oldSize : 0;
@@ -247,8 +363,11 @@ private:
             for (int i = 2; i <= lua_gettop(L); i++) {
                 arguments.append(toJson(L, i, 0));
             }
+            // Time spent waiting for the bridge does not count against the time limit.
+            const auto before = Clock::now();
             const std::string reply = self->_invoke(
                 name, QJsonDocument(arguments).toJson(QJsonDocument::Compact).toStdString());
+            self->_start += Clock::now() - before;
             const QJsonObject result = QJsonDocument::fromJson(QByteArray::fromStdString(reply)).object();
             if (result.contains("e")) {
                 failed = true;
@@ -261,23 +380,20 @@ private:
         return failed ? lua_error(L) : 1;
     }
 
-    std::string run(const std::string& source, const std::string& name, int results) {
-        const std::string chunkName = "@" + name;
-        if (luaL_loadbufferx(_state, source.data(), source.size(), chunkName.c_str(), "t") != LUA_OK ||
-                lua_pcall(_state, 0, results, 0) != LUA_OK) {
-            return popError();
-        }
-        return std::string();
-    }
-
     std::string popError() {
-        const char* message = lua_tostring(_state, -1);
+        // Converting a number here would allocate outside of a protected call.
+        const char* message = lua_type(_state, -1) == LUA_TSTRING ? lua_tostring(_state, -1) : nullptr;
         const std::string result = message ? message : "unknown Lua error";
         lua_pop(_state, 1);
         return result;
     }
 
     Invoke _invoke;
+    std::function<bool()> _isStopping;
+    const std::chrono::milliseconds _timeLimit;
+    Clock::time_point _start;
+    int _depth { 0 };
+    bool _timedOut { false };
     lua_State* _state { nullptr };
     int _dispatch { LUA_NOREF };
     size_t _used { 0 };
@@ -285,6 +401,11 @@ private:
 
 }
 
-std::unique_ptr<NativeVM> createNativeLua(NativeVM::Invoke invoke) {
-    return std::make_unique<NativeLua>(std::move(invoke));
+extern "C" void overteLuaTick(lua_State* L, size_t work) {
+    NativeLua::tick(L, work);
+}
+
+std::unique_ptr<NativeVM> createNativeLua(NativeVM::Invoke invoke, std::function<bool()> isStopping,
+                                          std::chrono::milliseconds timeLimit) {
+    return std::make_unique<NativeLua>(std::move(invoke), std::move(isStopping), timeLimit);
 }
