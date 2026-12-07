@@ -12,11 +12,13 @@
 //  See the accompanying file LICENSE or http://www.apache.org/licenses/LICENSE-2.0.html
 //
 
-import QtQuick 2.7
+import QtQuick 2.14  // 2.14: Markdown text
 import QtQuick.Controls 2.3 as QQC2
 
 import stylesUit 1.0
 import controlsUit 1.0 as HifiControls
+
+import "markdown.js" as Markdown
 
 Rectangle {
     id: editor
@@ -35,8 +37,15 @@ Rectangle {
     // Word wrap is remembered separately for scripts and for text such as the guide lessons.
     property bool wrapScripts: false
     property bool wrapText: true
-    readonly property bool wrapLines: language === "text" ? wrapText : wrapScripts
+    readonly property bool wrapLines: isMarkdown || (language === "text" ? wrapText : wrapScripts)
     onWrapLinesChanged: flick.contentX = 0
+
+    // Markdown files are shown formatted; the Source button gives the text to edit.
+    readonly property bool isMarkdown: /\.(md|markdown)([?#]|$)/i.test(fileUrl)
+    property bool showSource: false
+    readonly property bool preview: isMarkdown && !showSource
+    property string lastLesson: ""   // to come back from an example to its lesson
+    property string lessonScript: "" // the example last started from a lesson
 
     // Status checker.
     property bool scriptRunning: false
@@ -91,6 +100,11 @@ Rectangle {
         savedText = contents;
         textArea.cursorPosition = 0;
         flick.contentY = 0;
+        showSource = false;
+        previewFlick.contentY = 0;
+        if (isMarkdown) {
+            lastLesson = url;
+        }
         modified = false;
         loading = false;
         urlField.text = url;
@@ -273,6 +287,29 @@ Rectangle {
         return m[1] + (n < 10 ? "0" : "") + n + ".md";
     }
 
+    // The buttons of a lesson. Only lessons on this computer, in the guides folder, may start scripts,
+    // and only the ones that sit next to them.
+    function lessonAction(link) {
+        var folder = fileUrl.replace(/[?#].*$/, "").replace(/[^\/]*$/, "");
+        var run = /^run:([\w-]+\.(js|lua|py))$/.exec(link);
+        if (link.indexOf("stop:") !== 0 && !(run && /^file:.*\/tutorials\/guides\//i.test(folder))) {
+            setStatus("This document is not allowed to run scripts", true);
+            return;
+        }
+        // One example at a time, so that their objects do not pile up.
+        if (lessonScript !== "" && ScriptEditorBackend.isRunning(lessonScript)) {
+            ScriptEditorBackend.stopScript(lessonScript);
+        }
+        if (run) {
+            lessonScript = folder + run[1];
+            ScriptEditorBackend.runScript(lessonScript);
+            setStatus("Running " + run[1] + ": look in front of you");
+        } else {
+            lessonScript = "";
+            setStatus("Stopped");
+        }
+    }
+
     function openDialog() {
         confirmDiscard("Open another script", function () {
             ScriptEditorBackend.openFileDialog();
@@ -341,6 +378,7 @@ Rectangle {
         if (needle === "") {
             return;
         }
+        showSource = true;  // matches are selected in the source
         var haystack = textArea.text.toLowerCase();
         needle = needle.toLowerCase();
         var index;
@@ -367,6 +405,7 @@ Rectangle {
     function gotoLine(line) {
         var lines = textArea.text.split("\n");
         line = Math.max(1, Math.min(line, lines.length));
+        showSource = true;
         var pos = 0;
         for (var i = 0; i < line - 1; i++) {
             pos += lines[i].length + 1;
@@ -491,6 +530,7 @@ Rectangle {
             }
             HifiControls.Button {
                 text: wrapLines ? "Wrap: On" : "Wrap: Off"; width: 84; height: 28
+                visible: !isMarkdown  // Markdown always wraps
                 color: hifi.buttons.black; colorScheme: hifi.colorSchemes.dark
                 onClicked: {
                     if (language === "text") {
@@ -499,6 +539,18 @@ Rectangle {
                         wrapScripts = !wrapScripts;
                     }
                 }
+            }
+            HifiControls.Button {
+                text: "< Back to lesson"; width: 150; height: 28
+                visible: !isMarkdown && lastLesson !== ""
+                color: hifi.buttons.blue; colorScheme: hifi.colorSchemes.dark
+                onClicked: openUrl(lastLesson)
+            }
+            HifiControls.Button {
+                text: showSource ? "Preview" : "Source"; width: 84; height: 28
+                visible: isMarkdown
+                color: hifi.buttons.black; colorScheme: hifi.colorSchemes.dark
+                onClicked: showSource = !showSource
             }
         }
 
@@ -563,6 +615,7 @@ Rectangle {
 
         Flickable {
             id: flick
+            visible: !editor.preview
             anchors.fill: parent
             anchors.margins: 1
             boundsBehavior: Flickable.StopAtBounds
@@ -691,6 +744,78 @@ Rectangle {
                         event.accepted = true;
                     }
                 }
+            }
+        }
+
+        // Formatted Markdown.
+        Rectangle {
+            anchors.fill: parent
+            anchors.margins: 1
+            visible: editor.preview
+            color: "#FAFAFA"
+
+            Flickable {
+                id: previewFlick
+                anchors.fill: parent
+                clip: true
+                boundsBehavior: Flickable.StopAtBounds
+                contentWidth: width
+                contentHeight: previewText.height
+                QQC2.ScrollBar.vertical: QQC2.ScrollBar { policy: QQC2.ScrollBar.AsNeeded }
+
+                TextEdit {
+                    id: previewText
+                    width: previewFlick.width
+                    padding: 16
+                    readOnly: true
+                    selectByMouse: true
+                    textFormat: TextEdit.RichText
+                    wrapMode: TextEdit.Wrap
+                    color: "#1E1E1E"
+                    font.pixelSize: 16
+                    text: editor.preview ? Markdown.toHtml(textArea.text) : ""
+                    onLinkActivated: {
+                        if (/^(run|stop):/.test(link)) {
+                            lessonAction(link);
+                            return;
+                        }
+                        var target = link;
+                        if (!/^[a-z][a-z0-9+.-]*:/i.test(link)) {
+                            target = editor.fileUrl.replace(/[?#].*$/, "").replace(/[^\/]*$/, "") + link;
+                        }
+                        // Only other documents open here; web pages are left alone.
+                        if (/\.(md|markdown|js|lua|py|txt)([?#]|$)/i.test(target)) {
+                            openUrl(target);
+                        } else {
+                            setStatus("Link: " + target);
+                        }
+                    }
+
+                    // A hand over the links and buttons.
+                    MouseArea {
+                        anchors.fill: parent
+                        acceptedButtons: Qt.NoButton
+                        cursorShape: previewText.hoveredLink ? Qt.PointingHandCursor : Qt.IBeamCursor
+                    }
+                }
+            }
+        }
+
+        // Interface passes wheel turns on without their timing, which the Flickable's own scrolling relies on,
+        // so move a fixed distance for each notch. Clicks go through to the text below.
+        MouseArea {
+            anchors.fill: parent
+            acceptedButtons: Qt.NoButton
+            onWheel: {
+                var view = editor.preview ? previewFlick : flick;
+                var step = 80 / 120;  // pixels for each unit of wheel angle: 80 for a notch
+                var sideways = (wheel.modifiers & Qt.ShiftModifier) !== 0;
+                var x = sideways ? wheel.angleDelta.y : wheel.angleDelta.x;
+                var y = sideways ? 0 : wheel.angleDelta.y;
+                view.cancelFlick();
+                view.contentX = Math.max(0, Math.min(view.contentX - x * step, view.contentWidth - view.width));
+                view.contentY = Math.max(0, Math.min(view.contentY - y * step, view.contentHeight - view.height));
+                wheel.accepted = true;
             }
         }
 
