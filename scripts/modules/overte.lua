@@ -369,16 +369,27 @@ end
 -- Script.setInterval(function() ... end, 1000), Vec3.sum(a, b), MyAvatar.position.
 -- lua.js hands the returned table to overte._adopt.
 ---------------------------------------------------------------------------
+-- A member such as Entities.addEntity: call it like a function, or, for a signal,
+-- connect to it as in JavaScript: Entities.mousePressOnEntity.connect(function(id, event) ... end).
+local function api_member(path)
+    return setmetatable({}, {
+        __call = function(_, ...) return overte.call(path, ...) end,
+        __index = {
+            connect = function(first, second)
+                overte.connect(path, type(first) == "function" and first or second)
+            end
+        }
+    })
+end
+
 local function namespace(name)
     return setmetatable({}, {
-        __index = function(_, member)
-            return function(...) return overte.call(name .. "." .. member, ...) end
-        end
+        __index = function(_, member) return api_member(name .. "." .. member) end
     })
 end
 
 for _, name in ipairs({ "Entities", "Script", "Audio", "SoundCache", "Vec3", "Quat", "JSON",
-                        "Messages", "Camera", "Window" }) do
+                        "Messages", "Camera", "Window", "Controller", "Reticle", "Overlays" }) do
     if rawget(_G, name) == nil then
         _G[name] = namespace(name)
     end
