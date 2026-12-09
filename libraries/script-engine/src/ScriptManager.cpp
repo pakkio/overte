@@ -1496,7 +1496,9 @@ QString ScriptManager::_requireResolve(const QString& moduleId, const QString& r
         QFileInfo file(url.toLocalFile());
         QUrl canonical = url;
         if (file.exists()) {
-            canonical.setPath(file.canonicalFilePath());
+            // fromLocalFile keeps the leading '/' before the drive letter on Windows
+            // (setPath("C:/...") gave "file:C:/...", never a child of defaultScriptsLocation)
+            canonical = QUrl::fromLocalFile(file.canonicalFilePath());
         }
 
         bool disallowOutsideFiles = !PathUtils::defaultScriptsLocation().isParentOf(canonical) && !currentSandboxURL.isLocalFile();

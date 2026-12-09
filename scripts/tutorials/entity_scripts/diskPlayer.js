@@ -109,7 +109,10 @@
         soundURL = readSettings().soundURL;
     };
 
-    this.clickDownOnEntity = function () { toggle(); };
+    this.clickDownOnEntity = function () {
+        print("diskPlayer: click, sound downloaded: " + (sound !== null && sound.downloaded));
+        toggle();
+    };
     this.startFarTrigger = function () { toggle(); };
     this.startNearTrigger = function () { toggle(); };
 
