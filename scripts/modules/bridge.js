@@ -99,6 +99,28 @@ function resolve(path) {
     return { owner: owner, name: parts[parts.length - 1] };
 }
 
+// The arguments of a call. Lua cannot send a list with a nil in it: it arrives as an object, such as
+// {"2": [...]} for f(nil, {...}). Calling the API with fewer arguments than the script wrote can crash
+// Interface, so such a call fails with an error that names the missing argument.
+function argumentList(args, label, instance) {
+    if (Array.isArray(args)) {
+        return revive(args, instance);
+    }
+    if (args === null || typeof args !== "object") {
+        return [];
+    }
+    var list = [];
+    var keys = Object.keys(args).map(Number).filter(function (key) { return key > 0; });
+    var last = keys.length ? Math.max.apply(null, keys) : 0;
+    for (var i = 1; i <= last; i++) {
+        if (!(i in args)) {
+            throw new Error(label + ": argument " + i + " is nil");
+        }
+        list.push(revive(args[i], instance));
+    }
+    return list;
+}
+
 // An argument on its way to JavaScript: markers become the callback or object they stand for.
 function revive(value, instance) {
     if (value === null || typeof value !== "object") {
@@ -210,7 +232,7 @@ function Instance(entityID, scriptURL, dispatch) {
             var target = resolve(path);
             // An empty Lua table arrives as an object, not an array.
             return wrap(target.owner[target.name].apply(target.owner,
-                Array.isArray(args) ? revive(args, self) : []), self);
+                argumentList(args, path, self)), self);
         },
         api_get: function (path) {
             var target = resolve(path);
@@ -227,7 +249,7 @@ function Instance(entityID, scriptURL, dispatch) {
         api_new: function (path, args) {
             var target = resolve(path);
             var Constructor = target.owner[target.name];
-            var values = [null].concat(Array.isArray(args) ? revive(args, self) : []);
+            var values = [null].concat(argumentList(args, path, self));
             return self.handle(new (Function.prototype.bind.apply(Constructor, values))());
         },
         api_object: function (path) {
@@ -247,7 +269,7 @@ function Instance(entityID, scriptURL, dispatch) {
         object_call: function (id, name, args) {
             var object = self.objects[id];
             return wrap(object[checkName(name)].apply(object,
-                Array.isArray(args) ? revive(args, self) : []), self);
+                argumentList(args, name, self)), self);
         },
         object_connect: function (id, name, key) {
             self.connect(self.objects[id][checkName(name)], key);

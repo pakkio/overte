@@ -408,6 +408,11 @@ local entity_methods = {
 
 function overte._adopt(script)
     local id = native.self_id()
+    if id == nil then
+        -- Run as a client script (for example from the Script Editor): there is no entity to answer for.
+        print("this script returns entity handlers: put its URL in an entity's script property")
+        return
+    end
     overte.on("load", function()
         if script.preload then script:preload(id) end
     end)
