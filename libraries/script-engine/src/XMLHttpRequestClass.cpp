@@ -201,12 +201,18 @@ void XMLHttpRequestClass::doSend() {
     // scripts that come with Interface (such as the Lua and Python libraries) for the others.
     const auto manager = _engine->manager();
     bool mayRead = false;
-    if (_method.compare("GET", Qt::CaseInsensitive) == 0 && _url.isLocalFile() && _url.host().isEmpty() &&
-            manager && manager->isClientScript()) {
-        const QUrl scriptUrl(manager->getAbsoluteFilename());
+    if (_method.compare("GET", Qt::CaseInsensitive) == 0 && _url.isLocalFile() && _url.host().isEmpty() && manager) {
+        // Entity scripts may read the scripts that come with Interface (they need the Lua and Python libraries);
+        // only client scripts started from this computer may read any other file.
         const QString bundled = QFileInfo(PathUtils::defaultScriptsLocation().toLocalFile()).canonicalFilePath();
-        mayRead = (scriptUrl.isLocalFile() && scriptUrl.host().isEmpty()) ||
-            (!bundled.isEmpty() && QFileInfo(_url.toLocalFile()).canonicalFilePath().startsWith(bundled + "/"));
+        const bool bundledFile = !bundled.isEmpty() &&
+            QFileInfo(_url.toLocalFile()).canonicalFilePath().startsWith(bundled + "/");
+        bool localClientScript = false;
+        if (manager->isClientScript()) {
+            const QUrl scriptUrl(manager->getAbsoluteFilename());
+            localClientScript = scriptUrl.isLocalFile() && scriptUrl.host().isEmpty();
+        }
+        mayRead = bundledFile || localClientScript;
     }
     if (mayRead) {
         _reply = NetworkAccessManager::getInstance().get(_request);
