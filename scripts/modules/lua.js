@@ -32,6 +32,13 @@ function report(error) {
     }
 }
 
+// A script that returns a table of handlers (preload, clickDownOnEntity, ...) is handed to overte._adopt.
+// The wrapper adds no line breaks at the start, so the line numbers in error messages stay right.
+function adoptable(source) {
+    return "local __handlers = (function(...) " + source +
+        "\nend)(); if type(__handlers) == 'table' then package.loaded.overte._adopt(__handlers) end";
+}
+
 // Runs a script in a new Lua state and returns its bridge instance.
 function start(source, url, entityID) {
     var id = 0;
@@ -51,7 +58,7 @@ function start(source, url, entityID) {
             return;
         }
         id = NativeScripting.createLua(bridge.invoker(instance));
-        report(NativeScripting.loadLua(id, library, source, url.split("/").pop()));
+        report(NativeScripting.loadLua(id, library, adoptable(source), url.split("/").pop()));
         instance.dispatch("load");
     });
     return instance;

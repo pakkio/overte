@@ -359,6 +359,80 @@ function overte.connect(path, callback)
     native.api_connect(path, register_callback(callback))
 end
 
+---------------------------------------------------------------------------
+-- Scripts written as a table of handlers, like the exhibition's quadro.lua:
+--     local Quadro = {}
+--     function Quadro:preload(entityID) ... end
+--     function Quadro:clickDownOnEntity(entityID, mouseEvent) ... end
+--     return Quadro
+-- They call the Overte API through globals, with a dot: Entities.addEntity(props),
+-- Script.setInterval(function() ... end, 1000), Vec3.sum(a, b), MyAvatar.position.
+-- lua.js hands the returned table to overte._adopt.
+---------------------------------------------------------------------------
+local function namespace(name)
+    return setmetatable({}, {
+        __index = function(_, member)
+            return function(...) return overte.call(name .. "." .. member, ...) end
+        end
+    })
+end
+
+for _, name in ipairs({ "Entities", "Script", "Audio", "SoundCache", "Vec3", "Quat", "JSON",
+                        "Messages", "Camera", "Window" }) do
+    if rawget(_G, name) == nil then
+        _G[name] = namespace(name)
+    end
+end
+
+-- Objects whose properties are read, like MyAvatar.position.
+for _, name in ipairs({ "MyAvatar" }) do
+    if rawget(_G, name) == nil then
+        _G[name] = setmetatable({}, {
+            __index = function(_, member) return overte.get(name .. "." .. member) end,
+            __newindex = function(_, member, value) overte.set(name .. "." .. member, value) end
+        })
+    end
+end
+
+-- Which method of the table answers which event. The three trigger kinds
+-- (click, near and far trigger) arrive as one "touch": the first method found runs.
+local entity_methods = {
+    touch = { "clickDownOnEntity", "startNearTrigger", "startFarTrigger" },
+    release = { "clickReleaseOnEntity" },
+    enter = { "enterEntity" },
+    leave = { "leaveEntity" },
+    hover = { "hoverEnterEntity" },
+    unhover = { "hoverLeaveEntity" },
+    collision = { "collisionWithEntity" },
+}
+
+function overte._adopt(script)
+    local id = native.self_id()
+    overte.on("load", function()
+        if script.preload then script:preload(id) end
+    end)
+    overte.on("unload", function()
+        if script.unload then script:unload(id) end
+    end)
+    for event, names in pairs(entity_methods) do
+        overte.on(event, function(_, extra)
+            for _, name in ipairs(names) do
+                local method = script[name]
+                if method then
+                    if event == "collision" then
+                        method(script, id, extra)
+                    elseif event == "touch" or event == "release" then
+                        method(script, id, {})   -- the mouse event: not available
+                    else
+                        method(script, id)
+                    end
+                    return
+                end
+            end
+        end)
+    end
+end
+
 function print(...)
     local parts = {}
     for i = 1, select("#", ...) do
