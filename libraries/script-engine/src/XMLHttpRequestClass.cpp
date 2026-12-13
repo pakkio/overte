@@ -17,6 +17,7 @@
 #include "XMLHttpRequestClass.h"
 
 #include <QEventLoop>
+#include <QJsonDocument>
 #include <qurlquery.h>
 
 #include <AccountManager.h>
@@ -227,7 +228,12 @@ void XMLHttpRequestClass::requestFinished() {
     if (_errorCode == QNetworkReply::NoError) {
         _rawResponseData.append(_reply->readAll());
         auto scopeGuard = _engine->getScopeGuard();
-        if (_responseType == "json") {
+        if (_responseType == "json" && _engine->language() != "javascript") {
+            QJsonParseError parseError;
+            QJsonDocument document = QJsonDocument::fromJson(_rawResponseData, &parseError);
+            _responseData = parseError.error == QJsonParseError::NoError ? _engine->newVariant(document.toVariant())
+                                                                         : _engine->nullValue();
+        } else if (_responseType == "json") {
             // V8TODO: V8 JSON parser needs to be used instead
             // V8TODO: make sure this always happens on script engine thread on script engines that have a script manager
             _responseData = _engine->evaluate("(" + QString(_rawResponseData.data()) + ")");

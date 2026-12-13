@@ -17,9 +17,17 @@
 #include "ScriptEngineLogging.h"
 #include "ScriptValue.h"
 #include "v8/ScriptEngineV8.h"
+#include "lua/ScriptEngineLua.h"
 
 ScriptEnginePointer newScriptEngine(ScriptManager* manager) {
     return std::make_shared<ScriptEngineV8>(manager);
+}
+
+ScriptEnginePointer newScriptEngineForFile(ScriptManager* manager, const QString& fileNameOrUrl) {
+    if (ScriptEngineLua::isLuaScriptName(fileNameOrUrl)) {
+        return std::make_shared<ScriptEngineLua>(manager);
+    }
+    return newScriptEngine(manager);
 }
 
 ScriptValue makeScopedHandlerObject(const ScriptValue& scopeOrCallback, const ScriptValue& methodOrName) {

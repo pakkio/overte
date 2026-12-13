@@ -1,3 +1,6 @@
+// Compiled only when Sentry is enabled (CrashHandler.cpp picks CrashHandlerNone otherwise).
+#if HAS_SENTRY
+
 #include "CrashHandlerSentry.h"
 
 #include "sentry.h"
@@ -207,3 +210,5 @@ void CrashHandlerSentry::setGauge(const QString &name, double value, MetricsUnit
     }
     sentry_metrics_gauge(name.toStdString().c_str(), value, toSentryUnit(unit), sentry_value_new_null());
 }
+
+#endif // HAS_SENTRY

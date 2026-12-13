@@ -326,6 +326,13 @@ public:
      */
     ScriptManager* manager() const { return _manager; }
 
+    /**
+     * @brief The language this engine runs: "javascript" (V8) or "lua".
+     *
+     * Code that builds values by evaluating JavaScript source must check this first.
+     */
+    virtual QString language() const { return "javascript"; }
+
     virtual ScriptValue newArray(uint length = 0) = 0;
     virtual ScriptValue newArrayBuffer(const QByteArray& message) = 0;
     virtual ScriptValue newFunction(FunctionSignature fun, int length = 0) {
@@ -505,6 +512,9 @@ protected:
 Q_DECLARE_OPERATORS_FOR_FLAGS(ScriptEngine::QObjectWrapOptions);
 
 ScriptEnginePointer newScriptEngine(ScriptManager* manager = nullptr);
+
+/// Creates the engine for a script: Lua for file names / URLs ending in ".lua", otherwise V8.
+ScriptEnginePointer newScriptEngineForFile(ScriptManager* manager, const QString& fileNameOrUrl);
 
 // Standardized CPS callback helpers (see: http://fredkschott.com/post/2014/03/understanding-error-first-callbacks-in-node-js/)
 // These two helpers allow async JS APIs that use a callback parameter to be more friendly to scripters by accepting thisObject

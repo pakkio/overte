@@ -1506,6 +1506,13 @@ protected:
     void initMetaTypes();
 
     /**
+     * @brief Returns this manager's Lua engine for ".lua" entity scripts, creating it on first use.
+     *
+     * It shares the scripting interfaces registered in the main engine.
+     */
+    ScriptEnginePointer luaEntityEngine();
+
+    /**
      * @brief Initializes the underlying scripting engine
      *
      * This sets up the scripting engine with the default APIs
@@ -1652,6 +1659,7 @@ protected:
     Context _context;
     Type _type;
     ScriptEnginePointer _engine;
+    ScriptEnginePointer _luaEntityEngine;  // created on the first ".lua" entity script, see luaEntityEngine()
     QString _scriptContents;
     QString _parentURL;
     std::atomic<bool> _isFinished { false };

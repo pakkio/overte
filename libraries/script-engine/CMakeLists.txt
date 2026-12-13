@@ -8,6 +8,7 @@ setup_hifi_library(Network WebSockets)
 
 target_zlib()
 target_v8()
+target_lua()
 if (NOT ANDROID)
   target_quazip()
 endif ()
